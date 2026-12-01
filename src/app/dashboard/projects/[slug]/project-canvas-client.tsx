@@ -49,6 +49,12 @@ import {
   type CanvasRecovery,
 } from "@/lib/canvas/recovery";
 import {
+  clearLocalCanvas,
+  readLocalCanvas,
+  renameLocalCanvas,
+  writeLocalCanvas,
+} from "@/lib/canvas/local-workspace";
+import {
   alignNodePosition,
   fitCanvasNodes,
   getDragNodeIds,
@@ -124,6 +130,8 @@ interface ProjectCanvasClientProps {
     avatarUrl?: string | null;
   };
   isOwner: boolean;
+  localMode?: boolean;
+  onOpenMobileSidebar?: () => void;
   initialAiRequestsRemaining?: number;
   maxAiRequests?: number;
   userPlan?: string;
@@ -150,16 +158,21 @@ export default function ProjectCanvasClient({
   initialEdges,
   currentUser,
   isOwner,
+  localMode = false,
+  onOpenMobileSidebar,
   initialAiRequestsRemaining = 10,
   maxAiRequests = 10,
   userPlan = "free",
 }: ProjectCanvasClientProps) {
   useCanvasVisualViewport();
   const { notify } = useNotifications();
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => (localMode ? null : createClient()), [localMode]);
   const canvasChannelRef = useRef<RealtimeChannel | null>(null);
   const [canvasRootElement, setCanvasRootElement] = useState<HTMLDivElement | null>(null);
   const [isEvicted, setIsEvicted] = useState(false);
+  const [localCanvasName, setLocalCanvasName] = useState(project.name);
+  const [isLocalHydrated, setIsLocalHydrated] = useState(!localMode);
+  const effectiveProjectName = localMode ? localCanvasName : project.name;
   const [isAIAssistantOpen, setIsAIAssistantOpen] = useState(false);
   const [aiRequestsRemaining, setAiRequestsRemaining] = useState(initialAiRequestsRemaining);
   const [isAIGenerating, setIsAIGenerating] = useState(false);
@@ -169,13 +182,14 @@ export default function ProjectCanvasClient({
   const [isReleasePulseOpen, setIsReleasePulseOpen] = useState(false);
 
   const handleEviction = useCallback(() => {
+    if (localMode) return;
     setIsEvicted(true);
     notify({
       tone: "error",
       title: "Access Revoked",
       message: "You have been removed from this project by the owner. Redirecting to workspace...",
     });
-    if (canvasChannelRef.current) {
+    if (canvasChannelRef.current && supabase) {
       try {
         supabase.removeChannel(canvasChannelRef.current);
       } catch {}
@@ -183,7 +197,7 @@ export default function ProjectCanvasClient({
     }
     // Hard redirect immediately to projects dashboard
     window.location.replace("/dashboard");
-  }, [notify, supabase]);
+  }, [localMode, notify, supabase]);
 
   // Core Canvas State
   const [nodes, setNodes] = useState<CanvasNode[]>(initialNodes);
@@ -325,6 +339,7 @@ export default function ProjectCanvasClient({
   const [recoveryPersistent, setRecoveryPersistent] = useState(true);
   const [isRecovering, setIsRecovering] = useState(false);
   const preserveDraft = useCallback(() => {
+    if (localMode) return;
     const draft = {
       savedAt: Date.now(),
       base: confirmedCanvasRef.current,
@@ -338,9 +353,53 @@ export default function ProjectCanvasClient({
     } catch {
       setRecoveryPersistent(false);
     }
-  }, [storageKey]);
+  }, [localMode, storageKey]);
 
   useEffect(() => {
+    if (!localMode) return;
+    const timer = setTimeout(() => {
+      const saved = readLocalCanvas();
+      nodesRef.current = saved.nodes;
+      edgesRef.current = saved.edges;
+      historyRef.current = saved.history;
+      setLocalCanvasName(saved.name);
+      setNodes(saved.nodes);
+      setEdges(saved.edges);
+      setCanUndo(historyCanUndo(saved.history));
+      setCanRedo(historyCanRedo(saved.history));
+      setHistoryIndex(saved.history.index);
+      setIsLocalHydrated(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [localMode]);
+
+  useEffect(() => {
+    if (!localMode || !isLocalHydrated) return;
+    writeLocalCanvas({
+      name: localCanvasName,
+      nodes,
+      edges,
+      history: historyRef.current,
+    });
+  }, [localMode, isLocalHydrated, localCanvasName, nodes, edges, historyIndex]);
+
+  useEffect(() => {
+    if (!localMode) return;
+    const flushLocal = () => {
+      if (!isLocalHydrated) return;
+      writeLocalCanvas({
+        name: localCanvasName,
+        nodes: nodesRef.current,
+        edges: edgesRef.current,
+        history: historyRef.current,
+      });
+    };
+    window.addEventListener("pagehide", flushLocal);
+    return () => window.removeEventListener("pagehide", flushLocal);
+  }, [localMode, isLocalHydrated, localCanvasName]);
+
+  useEffect(() => {
+    if (localMode) return;
     const timer = setTimeout(() => {
       try {
         const saved = readRecovery(localStorage, storageKey);
@@ -358,9 +417,10 @@ export default function ProjectCanvasClient({
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [storageKey]);
+  }, [localMode, storageKey]);
 
   useEffect(() => {
+    if (localMode) return;
     const timer = setTimeout(() => {
       const canvas = { nodes: nodesRef.current, edges: edgesRef.current };
       if (!saveState.pending && !saveState.diverged) confirmedCanvasRef.current = canvas;
@@ -374,9 +434,10 @@ export default function ProjectCanvasClient({
       } catch {}
     }, 100);
     return () => clearTimeout(timer);
-  }, [nodes, edges, saveState, storageKey, historyIndex]);
+  }, [localMode, nodes, edges, saveState, storageKey, historyIndex]);
 
   useEffect(() => {
+    if (localMode) return;
     const flush = () => {
       try {
         writeRecovery(localStorage, storageKey, {
@@ -389,7 +450,7 @@ export default function ProjectCanvasClient({
     };
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
-  }, [storageKey]);
+  }, [localMode, storageKey]);
 
   const syncHistoryFlags = useCallback(() => {
     setCanUndo(historyCanUndo(historyRef.current));
@@ -432,13 +493,14 @@ export default function ProjectCanvasClient({
 
   // Warn before leaving while a save is in flight or the canvas is known to be out of sync.
   useEffect(() => {
+    if (localMode) return;
     if (!saveState.pending && !saveState.diverged && (!recoveryDraft || recoveryPersistent)) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [saveState.pending, saveState.diverged, recoveryDraft, recoveryPersistent]);
+  }, [localMode, saveState.pending, saveState.diverged, recoveryDraft, recoveryPersistent]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
 
@@ -476,19 +538,21 @@ export default function ProjectCanvasClient({
   // Open existing diagrams at a usable scale once the canvas is measured.
   const hasInitiallyFitted = useRef(false);
   useEffect(() => {
-    if (!canvasRootElement || hasInitiallyFitted.current || !initialNodes.length) return;
+    const targetNodes = localMode ? nodes : initialNodes;
+    if (!canvasRootElement || !isLocalHydrated || hasInitiallyFitted.current || !targetNodes.length)
+      return;
     hasInitiallyFitted.current = true;
     // Leave room for the first-run guide so it never opens over the diagram.
     const leftInset =
       !isGuideDismissed(currentUser.id) && canvasRootElement.clientWidth >= 900 ? 340 : 0;
     setViewport(
-      fitCanvasNodes(initialNodes, {
+      fitCanvasNodes(targetNodes, {
         width: canvasRootElement.clientWidth,
         height: canvasRootElement.clientHeight,
         leftInset,
       }),
     );
-  }, [canvasRootElement, initialNodes, currentUser.id]);
+  }, [canvasRootElement, initialNodes, isLocalHydrated, localMode, nodes, currentUser.id]);
 
   // ---------------------------------------------------------------------------
   // Canvas CRUD & Concurrency Methods
@@ -712,16 +776,18 @@ export default function ProjectCanvasClient({
       notify({ title: "Milestone Created", message: `Added "${defaultTitle}" to canvas` });
 
       // Background persistence
-      void trackSave(() =>
-        saveRequest("canvas", {
-          action: "create_node",
-          id: clientNodeId,
-          title: defaultTitle,
-          position_x: finalX,
-          position_y: finalY,
-          checkpoints: [],
-        }),
-      ).catch((e) => reportSaveFailure("Milestone Not Saved", e));
+      if (!localMode) {
+        void trackSave(() =>
+          saveRequest("canvas", {
+            action: "create_node",
+            id: clientNodeId,
+            title: defaultTitle,
+            position_x: finalX,
+            position_y: finalY,
+            checkpoints: [],
+          }),
+        ).catch((e) => reportSaveFailure("Milestone Not Saved", e));
+      }
     },
     [
       broadcastEvent,
@@ -731,6 +797,7 @@ export default function ProjectCanvasClient({
       currentUser.id,
       edges,
       isAIGenerating,
+      localMode,
       nodes,
       notify,
       project.id,
@@ -814,21 +881,25 @@ export default function ProjectCanvasClient({
       });
 
       // Background persistence
-      void trackSave(() =>
-        saveRequest("canvas", {
-          action: "create_node",
-          id: clientNodeId,
-          title: serviceName,
-          node_type: serviceData.node_type,
-          width: serviceData.width,
-          height: serviceData.height,
-          position_x: finalX,
-          position_y: finalY,
-          aws_metadata: serviceData.aws_metadata,
-          gcp_metadata: serviceData.gcp_metadata,
-          checkpoints: [],
-        }),
-      ).catch((e) => reportSaveFailure(`${CLOUD_PROVIDER_LABELS[provider]} Service Not Saved`, e));
+      if (!localMode) {
+        void trackSave(() =>
+          saveRequest("canvas", {
+            action: "create_node",
+            id: clientNodeId,
+            title: serviceName,
+            node_type: serviceData.node_type,
+            width: serviceData.width,
+            height: serviceData.height,
+            position_x: finalX,
+            position_y: finalY,
+            aws_metadata: serviceData.aws_metadata,
+            gcp_metadata: serviceData.gcp_metadata,
+            checkpoints: [],
+          }),
+        ).catch((e) =>
+          reportSaveFailure(`${CLOUD_PROVIDER_LABELS[provider]} Service Not Saved`, e),
+        );
+      }
     },
     [
       broadcastEvent,
@@ -838,6 +909,7 @@ export default function ProjectCanvasClient({
       currentUser.id,
       edges,
       isAIGenerating,
+      localMode,
       nodes,
       notify,
       project.id,
@@ -914,24 +986,26 @@ export default function ProjectCanvasClient({
       notify({ title: "Group Created", message: `Added "${defaultTitle}" to canvas` });
 
       // Background persistence
-      void trackSave(() =>
-        saveRequest("canvas", {
-          action: "create_node",
-          id: clientNodeId,
-          title: defaultTitle,
-          node_type: "group",
-          width: 440,
-          height: 320,
-          position_x: finalX,
-          position_y: finalY,
-          group_metadata: {
-            label: defaultTitle,
-            style: "vpc",
-            childNodeIds: [],
-          },
-          checkpoints: [],
-        }),
-      ).catch((e) => reportSaveFailure("Group Not Saved", e));
+      if (!localMode) {
+        void trackSave(() =>
+          saveRequest("canvas", {
+            action: "create_node",
+            id: clientNodeId,
+            title: defaultTitle,
+            node_type: "group",
+            width: 440,
+            height: 320,
+            position_x: finalX,
+            position_y: finalY,
+            group_metadata: {
+              label: defaultTitle,
+              style: "vpc",
+              childNodeIds: [],
+            },
+            checkpoints: [],
+          }),
+        ).catch((e) => reportSaveFailure("Group Not Saved", e));
+      }
     },
     [
       broadcastEvent,
@@ -941,6 +1015,7 @@ export default function ProjectCanvasClient({
       currentUser.id,
       edges,
       isAIGenerating,
+      localMode,
       nodes,
       notify,
       project.id,
@@ -961,6 +1036,7 @@ export default function ProjectCanvasClient({
       const nextNodes = nodesRef.current.map((n) => (n.id === nodeId ? { ...n, ...updates } : n));
       pushHistorySnapshot(nextNodes, edgesRef.current);
       setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, ...updates } : n)));
+      if (localMode) return;
 
       // Instant broadcast to collaborators
       broadcastEvent("node:updated", { nodeId, updates });
@@ -974,14 +1050,14 @@ export default function ProjectCanvasClient({
         throw e;
       }
     },
-    [broadcastEvent, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
+    [broadcastEvent, localMode, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
   );
 
   // Delete Milestone Box
   const handleDeleteNode = useCallback(
     async (nodeId: string) => {
       const target = nodes.find((n) => n.id === nodeId);
-      if (target && target.claimed_by !== currentUser.id && !isOwner) {
+      if (!localMode && target && target.claimed_by !== currentUser.id && !isOwner) {
         notify({
           tone: "error",
           title: "Action Denied",
@@ -1006,6 +1082,10 @@ export default function ProjectCanvasClient({
 
       pushHistorySnapshot(nextNodes, nextEdges);
       canvasSounds.deleteNode();
+      if (localMode) {
+        notify({ title: "Node Deleted", message: "You can undo this with Ctrl or ⌘ Z." });
+        return;
+      }
       broadcastEvent("node:deleted", { nodeId });
 
       try {
@@ -1020,6 +1100,7 @@ export default function ProjectCanvasClient({
       currentUser.id,
       edges,
       isOwner,
+      localMode,
       nodes,
       notify,
       pushHistorySnapshot,
@@ -1039,7 +1120,7 @@ export default function ProjectCanvasClient({
     const deletableNodeIds = new Set<string>();
     for (const id of idsToDelete) {
       const target = nodes.find((n) => n.id === id);
-      if (target && (target.claimed_by === currentUser.id || isOwner)) {
+      if (target && (localMode || target.claimed_by === currentUser.id || isOwner)) {
         deletableNodeIds.add(id);
       }
     }
@@ -1067,15 +1148,17 @@ export default function ProjectCanvasClient({
     pushHistorySnapshot(nextNodes, nextEdges);
     canvasSounds.deleteNode();
 
-    // Broadcast deletions to collaborators
-    for (const nodeId of deletableNodeIds) {
-      broadcastEvent("node:deleted", { nodeId });
-    }
-
     notify({
       title: "Deleted",
       message: `Deleted ${deletableNodeIds.size} ${deletableNodeIds.size === 1 ? "item" : "items"} from canvas`,
     });
+
+    if (localMode) return;
+
+    // Broadcast deletions to collaborators
+    for (const nodeId of deletableNodeIds) {
+      broadcastEvent("node:deleted", { nodeId });
+    }
 
     // Delete in database in parallel
     try {
@@ -1096,6 +1179,7 @@ export default function ProjectCanvasClient({
     currentUser.id,
     edges,
     isOwner,
+    localMode,
     nodes,
     notify,
     pushHistorySnapshot,
@@ -1126,6 +1210,7 @@ export default function ProjectCanvasClient({
       if (nextCompleted) {
         canvasSounds.completeTask();
       }
+      if (localMode) return;
 
       // Fast broadcast to all peers
       broadcastEvent("checkpoint:toggled", {
@@ -1147,12 +1232,38 @@ export default function ProjectCanvasClient({
         await reportSaveFailure("Checkpoint Not Saved", e);
       }
     },
-    [broadcastEvent, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
+    [broadcastEvent, localMode, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
   );
 
-  // Add Checkpoint (waits for the server so the checkpoint has its real ID)
+  // Add Checkpoint (waits for the server so the checkpoint has its real ID, or generates locally in browser mode)
   const handleAddCheckpoint = useCallback(
     async (nodeId: string, title: string) => {
+      if (localMode) {
+        const targetNode = nodesRef.current.find((n) => n.id === nodeId);
+        const checkpoint: CanvasNode["checkpoints"][number] = {
+          id: crypto.randomUUID(),
+          node_id: nodeId,
+          project_id: project.id,
+          title,
+          is_completed: false,
+          sort_order: targetNode?.checkpoints.length ?? 0,
+        };
+        const addLocal = (list: CanvasNode[]) =>
+          list.map((n) => {
+            if (n.id !== nodeId) return n;
+            const nextCps = [...n.checkpoints, checkpoint];
+            const anyDone = nextCps.some((c) => c.is_completed);
+            return {
+              ...n,
+              checkpoints: nextCps,
+              status: (anyDone ? "in_progress" : "draft") as CanvasNode["status"],
+            };
+          });
+        pushHistorySnapshot(addLocal(nodesRef.current), edgesRef.current);
+        setNodes(addLocal);
+        return;
+      }
+
       try {
         const data = await trackSave(() =>
           saveRequest("canvas/checkpoints", { action: "add", node_id: nodeId, title }),
@@ -1170,7 +1281,15 @@ export default function ProjectCanvasClient({
         await reportSaveFailure("Checkpoint Not Added", e);
       }
     },
-    [broadcastEvent, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
+    [
+      broadcastEvent,
+      localMode,
+      project.id,
+      pushHistorySnapshot,
+      saveRequest,
+      trackSave,
+      reportSaveFailure,
+    ],
   );
 
   // Delete Checkpoint
@@ -1184,6 +1303,7 @@ export default function ProjectCanvasClient({
         );
       pushHistorySnapshot(remove(nodesRef.current), edgesRef.current);
       setNodes(remove);
+      if (localMode) return;
 
       broadcastEvent("checkpoint:deleted", { nodeId, checkpointId });
 
@@ -1199,13 +1319,13 @@ export default function ProjectCanvasClient({
         await reportSaveFailure("Checkpoint Not Deleted", e);
       }
     },
-    [broadcastEvent, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
+    [broadcastEvent, localMode, pushHistorySnapshot, saveRequest, trackSave, reportSaveFailure],
   );
 
   // Claim Methods with instant peer broadcast
   const handleClaimNode = useCallback(
     async (nodeId: string) => {
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+      const expiresAt = localMode ? null : new Date(Date.now() + 5 * 60 * 1000).toISOString();
       const myHolder = {
         id: currentUser.id,
         fullName: currentUser.fullName,
@@ -1226,6 +1346,7 @@ export default function ProjectCanvasClient({
             : n,
         ),
       );
+      if (localMode) return;
 
       // Peers only hear about the claim once the server has actually granted it.
       try {
@@ -1250,6 +1371,7 @@ export default function ProjectCanvasClient({
       currentUser.email,
       currentUser.fullName,
       currentUser.id,
+      localMode,
       notify,
       resyncCanvasState,
       saveRequest,
@@ -1258,6 +1380,7 @@ export default function ProjectCanvasClient({
 
   const handleReleaseNode = useCallback(
     async (nodeId: string) => {
+      if (localMode) return;
       // Optimistic instant local release
       setNodes((prev) =>
         prev.map((n) =>
@@ -1289,7 +1412,7 @@ export default function ProjectCanvasClient({
         });
       }
     },
-    [broadcastEvent, notify, resyncCanvasState, saveRequest],
+    [broadcastEvent, localMode, notify, resyncCanvasState, saveRequest],
   );
 
   const handleRequestClaim = useCallback(
@@ -1623,6 +1746,16 @@ export default function ProjectCanvasClient({
         const remaining = new Set(after.nodes.map((node) => node.id));
         setSelectedNodeId((current) => (current && !remaining.has(current) ? null : current));
         setSelectedNodeIds((current) => new Set([...current].filter((id) => remaining.has(id))));
+        if (localMode) {
+          notify({
+            title: direction === "undo" ? "Undo Applied" : "Redo Applied",
+            message:
+              direction === "undo"
+                ? "Your last change was reverted."
+                : "Your change was re-applied.",
+          });
+          return;
+        }
         try {
           await trackSave(() => persistOps(ops, before, after));
           // Adopt the server's IDs for anything that was re-created, and tell collaborators to do the same.
@@ -1649,6 +1782,7 @@ export default function ProjectCanvasClient({
       broadcastEvent,
       currentUser.id,
       isAIGenerating,
+      localMode,
       notify,
       persistOps,
       reportSaveFailure,
@@ -1794,6 +1928,7 @@ export default function ProjectCanvasClient({
   );
 
   useEffect(() => {
+    if (localMode) return;
     let active = true;
     void fetch(`/api/dashboard/projects/${project.slug}/canvas/ai-generate`, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -1804,7 +1939,7 @@ export default function ProjectCanvasClient({
     return () => {
       active = false;
     };
-  }, [project.slug]);
+  }, [localMode, project.slug]);
 
   const resolveAIPreview = async (apply: boolean) => {
     if (!aiPreview) return;
@@ -1852,6 +1987,7 @@ export default function ProjectCanvasClient({
   // 1. Supabase Realtime Subscription & Presence
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    if (localMode || !supabase) return;
     const channelName = `project-canvas:${project.id}`;
     const channel = supabase.channel(channelName, {
       config: {
@@ -2151,6 +2287,7 @@ export default function ProjectCanvasClient({
       supabase.removeChannel(channel);
     };
   }, [
+    localMode,
     project.id,
     currentUser.id,
     currentUser.email,
@@ -2163,6 +2300,7 @@ export default function ProjectCanvasClient({
 
   // Ping probe
   useEffect(() => {
+    if (localMode) return;
     let isCancelled = false;
 
     const measureLatency = async () => {
@@ -2220,11 +2358,11 @@ export default function ProjectCanvasClient({
       clearInterval(pingInterval);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, []);
+  }, [localMode]);
 
   // Membership verify
   useEffect(() => {
-    if (isEvicted) return;
+    if (localMode || isEvicted) return;
 
     let isChecking = false;
     const verifyAccess = async () => {
@@ -2265,10 +2403,11 @@ export default function ProjectCanvasClient({
       clearInterval(interval);
       window.removeEventListener("focus", verifyAccess);
     };
-  }, [handleEviction, isEvicted, project.slug]);
+  }, [handleEviction, isEvicted, localMode, project.slug]);
 
   // Expiration scanner
   useEffect(() => {
+    if (localMode) return;
     const timer = setInterval(() => {
       const now = Date.now();
       setNodes((prev) => {
@@ -2293,10 +2432,11 @@ export default function ProjectCanvasClient({
     }, 2500);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [localMode]);
 
   // Heartbeat lease renewal. It reads the latest nodes from a ref so edits never restart (and starve) the timer.
   useEffect(() => {
+    if (localMode) return;
     const interval = setInterval(async () => {
       const heldNodes = nodesRef.current.filter((n) => n.claimed_by === currentUser.id);
       for (const node of heldNodes) {
@@ -2326,7 +2466,7 @@ export default function ProjectCanvasClient({
     }, 60000);
 
     return () => clearInterval(interval);
-  }, [broadcastEvent, currentUser.id, notify, resyncCanvasState, saveRequest]);
+  }, [broadcastEvent, currentUser.id, localMode, notify, resyncCanvasState, saveRequest]);
 
   // Pointer Move (Cursor broadcast + dragging + magnetic handle snapping)
   const [alignmentGuides, setAlignmentGuides] = useState<{ axis: "x" | "y"; value: number }[]>([]);
@@ -2513,6 +2653,7 @@ export default function ProjectCanvasClient({
       }),
       edges,
     );
+    if (localMode) return;
     try {
       await trackSave(() =>
         saveRequest("canvas", {
@@ -2528,6 +2669,7 @@ export default function ProjectCanvasClient({
     pushHistorySnapshot,
     nodes,
     edges,
+    localMode,
     broadcastEvent,
     currentUser.id,
     saveRequest,
@@ -2791,11 +2933,12 @@ export default function ProjectCanvasClient({
     setEdges(nextEdges);
     pushHistorySnapshot(nodes, nextEdges);
     canvasSounds.link();
-    broadcastEvent("edge:created", { edge: optimisticEdge });
     notify({
       title: "Connected!",
       message: architectureLink ? "Architecture data flow wire created" : "Dependency wire created",
     });
+    if (localMode) return;
+    broadcastEvent("edge:created", { edge: optimisticEdge });
 
     // Cache immediately in browser localStorage
     const cacheKey = `novastage:canvas:${project.id}:edges`;
@@ -2857,6 +3000,18 @@ export default function ProjectCanvasClient({
     updates: { label: string; edge_type: EdgeType },
   ) => {
     const previous = edgesRef.current.find((edge) => edge.id === edgeId);
+    if (localMode) {
+      if (!previous) return;
+      const updatedEdge: CanvasEdge = {
+        ...previous,
+        label: updates.label,
+        edge_type: updates.edge_type,
+      };
+      const nextEdges = edgesRef.current.map((edge) => (edge.id === edgeId ? updatedEdge : edge));
+      pushHistorySnapshot(nodesRef.current, nextEdges);
+      setEdges(nextEdges);
+      return;
+    }
     const data = await trackSave(() =>
       saveRequest("canvas", { action: "update_edge", edge_id: edgeId, updates }),
     );
@@ -2870,7 +3025,7 @@ export default function ProjectCanvasClient({
 
   const handleDeleteEdge = async (edgeId: string) => {
     const edge = edges.find((e) => e.id === edgeId);
-    if (edge) {
+    if (edge && !localMode) {
       const src = nodes.find((n) => n.id === edge.source_node_id);
       const tgt = nodes.find((n) => n.id === edge.target_node_id);
       const canDelete =
@@ -2889,6 +3044,7 @@ export default function ProjectCanvasClient({
     setEdges(nextEdges);
     pushHistorySnapshot(nodes, nextEdges);
     canvasSounds.deleteNode();
+    if (localMode) return;
     broadcastEvent("edge:deleted", { edgeId });
 
     // Cache updated edges in browser
@@ -2937,7 +3093,7 @@ export default function ProjectCanvasClient({
 
   const handleExportJSON = () => {
     const data = {
-      project: { id: project.id, name: project.name, slug: project.slug },
+      project: { id: project.id, name: effectiveProjectName, slug: project.slug },
       nodes,
       edges,
       exportedAt: new Date().toISOString(),
@@ -2950,6 +3106,26 @@ export default function ProjectCanvasClient({
     a.click();
     URL.revokeObjectURL(url);
     notify({ title: "Roadmap Exported", message: `Downloaded ${project.slug}-roadmap.json` });
+  };
+
+  const handleRenameLocalCanvas = (nextName: string) => {
+    const sanitized = renameLocalCanvas(nextName);
+    setLocalCanvasName(sanitized);
+    notify({ title: "Canvas Renamed", message: `Saved as "${sanitized}" in your browser` });
+  };
+
+  const handleResetLocalCanvas = () => {
+    clearLocalCanvas();
+    nodesRef.current = [];
+    edgesRef.current = [];
+    historyRef.current = emptyHistory();
+    setNodes([]);
+    setEdges([]);
+    setSelectedNodeId(null);
+    setSelectedNodeIds(new Set());
+    setLocalCanvasName("Untitled Canvas");
+    syncHistoryFlags();
+    notify({ title: "Local Canvas Cleared", message: "Started a fresh browser canvas." });
   };
 
   const toggleServicePalette = (provider: CloudProvider) => {
@@ -3052,9 +3228,15 @@ export default function ProjectCanvasClient({
       {/* Top Floating HUD with Follow Mode and Export */}
       <CanvasHud
         projectSlug={project.slug}
-        projectName={project.name}
+        projectName={effectiveProjectName}
         inviteCode={project.invite_code}
         isOwner={isOwner}
+        localMode={localMode}
+        onRenameProject={localMode ? handleRenameLocalCanvas : undefined}
+        onResetCanvas={
+          localMode && (nodes.length > 0 || edges.length > 0) ? handleResetLocalCanvas : undefined
+        }
+        onOpenMobileSidebar={onOpenMobileSidebar}
         totalNodes={milestoneNodes.length}
         completedNodes={completedCount}
         collaborators={collaborators}
@@ -3473,6 +3655,7 @@ export default function ProjectCanvasClient({
           node={selectedNode}
           stepIndex={milestoneIndex.get(selectedNodeId!) ?? 0}
           currentUserId={currentUser.id}
+          localMode={localMode}
           onOpenDrawer={() => setIsMobileDrawerOpen(true)}
           onFocusNode={() => setViewport(fitCanvasNodes([selectedNode], getCanvasArea()))}
           onDeselect={() => setSelectedNodeId(null)}
@@ -3491,6 +3674,7 @@ export default function ProjectCanvasClient({
           edges={edges}
           currentUserId={currentUser.id}
           isProjectOwner={isOwner}
+          localMode={localMode}
           onClose={() => {
             if (isMobile) {
               setIsMobileDrawerOpen(false);
@@ -3523,6 +3707,7 @@ export default function ProjectCanvasClient({
                   <CanvasAIAssistant
                     projectId={project.id}
                     projectSlug={project.slug}
+                    isGuest={localMode}
                     onExternalApplied={() => {
                       void resyncCanvasState();
                     }}

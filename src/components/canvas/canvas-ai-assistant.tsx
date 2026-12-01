@@ -1,15 +1,18 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowUp,
   Loader2,
   Lock,
+  LogIn,
   Mic,
   MicOff,
   Sparkles,
+  UserPlus,
   Volume2,
   X,
 } from "lucide-react";
@@ -25,6 +28,7 @@ import CanvasAIModeSelect from "./canvas-ai-mode-select";
 interface CanvasAIAssistantProps {
   projectId?: string;
   projectSlug?: string;
+  isGuest?: boolean;
   onExternalApplied?: () => Promise<void> | void;
   isOpen: boolean;
   onToggle: () => void;
@@ -146,6 +150,7 @@ const emptySubscribe = () => () => {};
 export default function CanvasAIAssistant({
   projectId,
   projectSlug,
+  isGuest = false,
   onExternalApplied,
   isOpen,
   onToggle,
@@ -461,7 +466,7 @@ export default function CanvasAIAssistant({
                     >
                       AI assistant
                     </h3>
-                    {provider === "builtin" && (
+                    {!isGuest && provider === "builtin" && (
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
                           isQuotaDepleted
@@ -488,9 +493,11 @@ export default function CanvasAIAssistant({
                     )}
                   </div>
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                    {provider === "external"
-                      ? "Open your AI with a prepared request."
-                      : "Describe what to create or change."}
+                    {isGuest
+                      ? "Sign in to generate workflows and cloud diagrams."
+                      : provider === "external"
+                        ? "Open your AI with a prepared request."
+                        : "Describe what to create or change."}
                   </p>
                 </div>
 
@@ -504,46 +511,85 @@ export default function CanvasAIAssistant({
                 </button>
               </div>
 
-              {projectId && projectSlug && (
-                <div
-                  className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-[#10151f]"
-                  aria-label="AI provider"
-                >
-                  {(["builtin", "external"] as const).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={provider === value}
-                      onClick={() => {
-                        if (!isThinking) {
-                          stopListening();
-                          setProvider(value);
-                        }
-                      }}
-                      disabled={isThinking}
-                      className={`min-h-10 rounded-md px-2 text-xs font-semibold ${provider === value ? "bg-white text-neutral-900 shadow-sm dark:bg-[#283548] dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}
+              {isGuest ? (
+                <div className="mt-3 space-y-3 rounded-xl border border-neutral-200/80 bg-neutral-50/80 p-4 dark:border-[#283548] dark:bg-[#10151f]">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-neutral-900 dark:text-white">
+                        Unlock AI diagram generation for free
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                        Sign in to get 10 free AI workflow and AWS architecture requests, connect
+                        Claude or Codex via MCP, and sync your local browser canvas to the cloud.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+                    <Link
+                      href="/login"
+                      onClick={onClose}
+                      className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                     >
-                      {value === "external" ? "Your AI" : "Built-in AI"}
-                    </button>
-                  ))}
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>Log in</span>
+                    </Link>
+                    <Link
+                      href="/signup"
+                      onClick={onClose}
+                      className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 transition-colors hover:bg-neutral-100 dark:border-[#283548] dark:bg-[#161d27] dark:text-neutral-200 dark:hover:bg-[#1e2634]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>Create free account</span>
+                    </Link>
+                  </div>
                 </div>
-              )}
-              {projectId && projectSlug && (
-                <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
-                  {provider === "builtin"
-                    ? "Built-in AI prepares a preview. Review and apply it before your canvas changes."
-                    : "Your AI (Codex or Claude) prepares a draft that you review before anything is added."}
-                </p>
-              )}
-              {provider === "external" && projectId && projectSlug && (
-                <CanvasMcpAssistant
-                  projectId={projectId}
-                  projectSlug={projectSlug}
-                  onApplied={onExternalApplied}
-                />
+              ) : (
+                <>
+                  {projectId && projectSlug && (
+                    <div
+                      className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-[#10151f]"
+                      aria-label="AI provider"
+                    >
+                      {(["builtin", "external"] as const).map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={provider === value}
+                          onClick={() => {
+                            if (!isThinking) {
+                              stopListening();
+                              setProvider(value);
+                            }
+                          }}
+                          disabled={isThinking}
+                          className={`min-h-10 rounded-md px-2 text-xs font-semibold ${provider === value ? "bg-white text-neutral-900 shadow-sm dark:bg-[#283548] dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}
+                        >
+                          {value === "external" ? "Your AI" : "Built-in AI"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {projectId && projectSlug && (
+                    <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
+                      {provider === "builtin"
+                        ? "Built-in AI prepares a preview. Review and apply it before your canvas changes."
+                        : "Your AI (Codex or Claude) prepares a draft that you review before anything is added."}
+                    </p>
+                  )}
+                  {provider === "external" && projectId && projectSlug && (
+                    <CanvasMcpAssistant
+                      projectId={projectId}
+                      projectSlug={projectSlug}
+                      onApplied={onExternalApplied}
+                    />
+                  )}
+                </>
               )}
               {/* Form & Input Area */}
-              {provider === "builtin" && (
+              {!isGuest && provider === "builtin" && (
                 <form onSubmit={handleSubmit} className="mt-2.5 space-y-2">
                   <CanvasAIModeSelect
                     id="builtin-ai-mode"

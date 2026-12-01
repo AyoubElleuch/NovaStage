@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   Check,
   FileCode2,
   FileJson,
+  LogIn,
   MoreHorizontal,
   Moon,
+  RotateCcw,
   Share2,
   Sun,
   UserPlus,
@@ -19,6 +22,8 @@ import UserAvatar from "@/components/ui/user-avatar";
 interface Props {
   canShare: boolean;
   onShare: () => void;
+  localMode?: boolean;
+  onResetCanvas?: () => void;
   inviteCode?: string;
   onCopyInvite: () => void;
   copied: boolean;
@@ -141,7 +146,30 @@ export default function CanvasMobileActions(props: Props) {
               Download canvas JSON
             </button>
           )}
-          {props.inviteCode && (
+          {props.localMode && props.onResetCanvas && (
+            <button
+              type="button"
+              onClick={() => {
+                props.onResetCanvas?.();
+                setOpen(false);
+              }}
+              className={`${ITEM} text-red-600 dark:text-red-400`}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reset local canvas
+            </button>
+          )}
+          {props.localMode && (
+            <Link
+              href="/login"
+              onClick={() => setOpen(false)}
+              className={`${ITEM} text-emerald-700 dark:text-emerald-400`}
+            >
+              <LogIn className="h-4 w-4" />
+              Log in to sync &amp; share
+            </Link>
+          )}
+          {props.inviteCode && !props.localMode && (
             <button
               type="button"
               disabled={props.isCopying}
@@ -165,13 +193,15 @@ export default function CanvasMobileActions(props: Props) {
             role="status"
             className="my-2 border-t border-neutral-100 px-3 pt-3 text-xs text-neutral-500 dark:border-[#283548] dark:text-neutral-400"
           >
-            {props.networkStatus === "online"
-              ? `Connected${props.latencyMs !== null ? ` · ${props.latencyMs} ms` : ""}`
-              : props.networkStatus === "slow"
-                ? "Slow connection"
-                : props.networkStatus === "offline"
-                  ? "Offline — changes may not save"
-                  : "Reconnecting…"}
+            {props.localMode
+              ? "Saved locally in this browser"
+              : props.networkStatus === "online"
+                ? `Connected${props.latencyMs !== null ? ` · ${props.latencyMs} ms` : ""}`
+                : props.networkStatus === "slow"
+                  ? "Slow connection"
+                  : props.networkStatus === "offline"
+                    ? "Offline — changes may not save"
+                    : "Reconnecting…"}
           </p>
           {!!props.collaborators.length && (
             <div className="border-t border-neutral-100 pt-2 dark:border-[#283548]">

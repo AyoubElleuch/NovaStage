@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 const INTRO_DURATION = 1000;
@@ -10,8 +9,6 @@ const EXIT_DURATION = 480;
 const TRANSITION_EXIT_DURATION = 220;
 const PAGE_READY_CAP_MS = 1200;
 const MAX_WAITING_PROGRESS = 92;
-
-let hasShownInitialLoadingScreen = false;
 
 function waitForImage(image: HTMLImageElement) {
   if (image.complete || image.loading === "lazy") return Promise.resolve();
@@ -60,28 +57,15 @@ function waitForPage(signal: AbortSignal) {
 type LoadingScreenProps = { ready?: boolean; onComplete?: () => void };
 
 export default function LoadingScreen(props: LoadingScreenProps = {}) {
-  const pathname = usePathname() ?? "";
   const isTransition = Boolean(props.onComplete);
-  const [shouldShowInitial] = useState(() => {
-    if (isTransition) return true;
-    if (hasShownInitialLoadingScreen) return false;
-    if (pathname === "/") {
-      hasShownInitialLoadingScreen = true;
-      return true;
-    }
-    return false;
-  });
 
   useEffect(() => {
     if (!isTransition) {
-      hasShownInitialLoadingScreen = true;
-    }
-    if (!isTransition && (!shouldShowInitial || pathname !== "/")) {
       document.documentElement.setAttribute("data-loading-state", "complete");
     }
-  }, [isTransition, shouldShowInitial, pathname]);
+  }, [isTransition]);
 
-  if (!isTransition && (!shouldShowInitial || pathname !== "/")) return null;
+  if (!isTransition) return null;
   return <BrandedLoadingScreen {...props} />;
 }
 

@@ -19,6 +19,7 @@ interface CanvasMobileNodeBarProps {
   node: CanvasNode;
   stepIndex: number;
   currentUserId: string;
+  localMode?: boolean;
   onOpenDrawer: () => void;
   onFocusNode?: () => void;
   onDeselect: () => void;
@@ -32,6 +33,7 @@ export default function CanvasMobileNodeBar({
   node,
   stepIndex,
   currentUserId,
+  localMode = false,
   onOpenDrawer,
   onFocusNode,
   onDeselect,
@@ -42,8 +44,8 @@ export default function CanvasMobileNodeBar({
 }: CanvasMobileNodeBarProps) {
   const completionPct = calculateCompletionPercentage(node.checkpoints);
   const isComplete = isNodeFullyComplete(node);
-  const isClaimedByMe = node.claimed_by === currentUserId;
-  const isClaimedByOther = Boolean(node.claimed_by && !isClaimedByMe);
+  const isClaimedByMe = localMode || node.claimed_by === currentUserId;
+  const isClaimedByOther = !localMode && Boolean(node.claimed_by && !isClaimedByMe);
   const claimColor = node.claimed_by ? getUserColor(node.claimed_by) : "#a3a3a3";
   const otherClaimName =
     node.claim_holder?.fullName && node.claim_holder.fullName !== "You"
@@ -177,39 +179,40 @@ export default function CanvasMobileNodeBar({
             <Scan className="h-4 w-4" />
           </button>
         )}
-        {isClaimedByMe ? (
-          <button
-            type="button"
-            onClick={() => onReleaseNode(node.id)}
-            className="flex-1 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-[#283548] dark:bg-[#1e2634] dark:text-neutral-300 dark:hover:bg-[#283548]"
-          >
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: claimColor }} />
-            <span>Release Edit Lock</span>
-          </button>
-        ) : isClaimedByOther ? (
-          <button
-            type="button"
-            onClick={() => onRequestClaim(node)}
-            className="flex-1 min-w-0 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
-          >
-            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-            <span className="truncate">Request Edit ({otherClaimName.split(" ")[0]})</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onClaimNode(node.id)}
-            className="flex-1 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-800 hover:bg-neutral-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-[#283548] dark:bg-[#1e2634] dark:text-neutral-300 dark:hover:bg-[#283548]"
-          >
-            <Unlock className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span>Claim to Edit</span>
-          </button>
-        )}
+        {!localMode &&
+          (isClaimedByMe ? (
+            <button
+              type="button"
+              onClick={() => onReleaseNode(node.id)}
+              className="flex-1 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-[#283548] dark:bg-[#1e2634] dark:text-neutral-300 dark:hover:bg-[#283548]"
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: claimColor }} />
+              <span>Release Edit Lock</span>
+            </button>
+          ) : isClaimedByOther ? (
+            <button
+              type="button"
+              onClick={() => onRequestClaim(node)}
+              className="flex-1 min-w-0 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
+            >
+              <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="truncate">Request Edit ({otherClaimName.split(" ")[0]})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onClaimNode(node.id)}
+              className="flex-1 inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-semibold text-neutral-800 hover:bg-neutral-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-[#283548] dark:bg-[#1e2634] dark:text-neutral-300 dark:hover:bg-[#283548]"
+            >
+              <Unlock className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
+              <span>Claim to Edit</span>
+            </button>
+          ))}
 
         <button
           type="button"
           onClick={onOpenDrawer}
-          className="inline-flex h-11 cursor-pointer items-center justify-center gap-1 rounded-xl bg-neutral-900 px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-neutral-800 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          className={`${localMode ? "flex-1 " : ""}inline-flex h-11 cursor-pointer items-center justify-center gap-1 rounded-xl bg-neutral-900 px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-neutral-800 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500`}
         >
           <span>Details</span>
           <ArrowUpRight className="h-3.5 w-3.5" />
