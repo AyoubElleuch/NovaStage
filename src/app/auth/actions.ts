@@ -311,7 +311,7 @@ export async function signUp(formData: FormData): Promise<AuthActionResult> {
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect("/login");
+  redirect("/");
 }
 
 export async function signInWithOAuth(

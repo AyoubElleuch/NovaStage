@@ -10,10 +10,12 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  CloudUpload,
   Copy,
   Crown,
   FolderPlus,
   GitBranch,
+  HardDrive,
   Loader2,
   LogOut,
   MoreVertical,
@@ -37,6 +39,12 @@ import type {
   ProjectBannedMemberInfo,
 } from "@/lib/dashboard-data";
 import UserAvatar from "@/components/ui/user-avatar";
+import {
+  clearLocalCanvas,
+  LOCAL_PROJECT_ID,
+  readLocalCanvas,
+  type LocalCanvasWorkspace,
+} from "@/lib/canvas/local-workspace";
 
 import DashboardLoading from "./(projects)/loading";
 
@@ -69,6 +77,162 @@ export default function ProjectsWorkspace() {
   const [inviteCode, setInviteCode] = useState("");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [joinPendingProject, setJoinPendingProject] = useState<DashboardProject | null>(null);
+  const [localDraft, setLocalDraft] = useState<LocalCanvasWorkspace | null>(null);
+  const [isImportingLocal, setIsImportingLocal] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const saved = readLocalCanvas();
+      if (saved.nodes.length > 0) {
+        setLocalDraft(saved);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleImportLocalCanvas = async () => {
+    if (!localDraft || isImportingLocal) return;
+    setIsImportingLocal(true);
+    try {
+      const createRes = await fetch("/api/dashboard/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: localDraft.name || "Imported Canvas",
+          description: "Imported from local browser workspace",
+        }),
+      });
+      const createJson = await createRes.json();
+      if (!createRes.ok || !createJson.success || !createJson.project) {
+        notify({
+          tone: "error",
+          title: "Import failed",
+          message: createJson.error || "Unable to create cloud project.",
+        });
+        setIsImportingLocal(false);
+        return;
+      }
+
+      const targetProject = createJson.project as DashboardProject;
+      const slug = targetProject.slug;
+      const sortedNodes = [...localDraft.nodes].sort((a, b) => {
+        const aGroup = a.node_type === "group" ? 0 : 1;
+        const bGroup = b.node_type === "group" ? 0 : 1;
+        return aGroup - bGroup;
+      });
+      const validIds = new Set(sortedNodes.map((n) => n.id));
+
+      for (const node of sortedNodes) {
+        const nodeRes = await fetch(`/api/dashboard/projects/${slug}/canvas`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_node",
+            id: node.id,
+            title: node.title,
+            description: node.description || "",
+            position_x: node.position_x,
+            position_y: node.position_y,
+            width: node.width,
+            height: node.height,
+            node_type: node.node_type,
+            aws_metadata: node.aws_metadata,
+            gcp_metadata: node.gcp_metadata,
+            group_metadata: node.group_metadata,
+            annotation_metadata: node.annotation_metadata,
+            parent_group_id:
+              node.parent_group_id && validIds.has(node.parent_group_id)
+                ? node.parent_group_id
+                : undefined,
+            checkpoints: node.checkpoints.map((cp) => cp.title),
+          }),
+        });
+        const nodeJson = await nodeRes.json().catch(() => null);
+        const extraUpdates: Record<string, unknown> = {};
+        if (node.color && node.color !== "default") extraUpdates.color = node.color;
+        if (node.status !== "draft" && !node.checkpoints.length) extraUpdates.status = node.status;
+        if (Object.keys(extraUpdates).length > 0) {
+          await fetch(`/api/dashboard/projects/${slug}/canvas`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "update_node",
+              node_id: node.id,
+              updates: extraUpdates,
+            }),
+          });
+        }
+        const createdCheckpoints = (nodeJson?.node?.checkpoints || []) as Array<{ id: string }>;
+        for (const [idx, cp] of node.checkpoints.entries()) {
+          if (cp.is_completed && createdCheckpoints[idx]) {
+            await fetch(`/api/dashboard/projects/${slug}/canvas/checkpoints`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "toggle",
+                node_id: node.id,
+                checkpoint_id: createdCheckpoints[idx].id,
+                is_completed: true,
+              }),
+            });
+          }
+        }
+      }
+
+      for (const edge of localDraft.edges) {
+        const edgeRes = await fetch(`/api/dashboard/projects/${slug}/canvas`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_edge",
+            source_node_id: edge.source_node_id,
+            target_node_id: edge.target_node_id,
+            source_handle: edge.source_handle || "right",
+            target_handle: edge.target_handle || "left",
+            edge_type: edge.edge_type,
+          }),
+        });
+        const edgeJson = await edgeRes.json().catch(() => null);
+        if (edge.label && edgeJson?.edge?.id) {
+          await fetch(`/api/dashboard/projects/${slug}/canvas`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "update_edge",
+              edge_id: edgeJson.edge.id,
+              updates: { label: edge.label, edge_type: edge.edge_type },
+            }),
+          });
+        }
+      }
+
+      try {
+        const localNotes = window.localStorage.getItem(
+          `novastage:notebook:${LOCAL_PROJECT_ID}:entries`,
+        );
+        if (localNotes && targetProject.id) {
+          window.localStorage.setItem(`novastage:notebook:${targetProject.id}:entries`, localNotes);
+        }
+      } catch {}
+
+      clearLocalCanvas();
+      setLocalDraft(null);
+      await mutate("/api/dashboard/projects");
+      notify({
+        title: "Local canvas synced",
+        message: `Imported "${targetProject.name}" into your cloud workspace.`,
+      });
+      router.push(`/dashboard/projects/${slug}`);
+    } catch (error) {
+      console.error("Failed to import local canvas:", error);
+      notify({
+        tone: "error",
+        title: "Import failed",
+        message: "We could not finish importing your browser canvas. Your local copy is untouched.",
+      });
+      setIsImportingLocal(false);
+    }
+  };
 
   // Members Modal & Kick State
   const [memberTab, setMemberTab] = useState<"members" | "requests" | "banned">("members");
@@ -689,6 +853,57 @@ export default function ProjectsWorkspace() {
           </button>
         </div>
       </header>
+
+      {localDraft && localDraft.nodes.length > 0 && (
+        <section
+          aria-label="Local browser canvas available"
+          className="dash-enter mb-8 flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-4 sm:flex-row sm:items-center sm:p-5 dark:border-emerald-800/50 dark:bg-emerald-950/25"
+        >
+          <div className="flex items-start gap-3.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+              <HardDrive className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                Unsynced browser canvas: &ldquo;{localDraft.name}&rdquo;
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300">
+                Found {localDraft.nodes.length}{" "}
+                {localDraft.nodes.length === 1 ? "item" : "items"} saved locally in this browser
+                before signing in. Save it as a cloud project to collaborate and use AI.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 sm:pl-4">
+            <button
+              type="button"
+              disabled={isImportingLocal}
+              onClick={() => void handleImportLocalCanvas()}
+              className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-neutral-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 disabled:opacity-60 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              {isImportingLocal ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Syncing…</span>
+                </>
+              ) : (
+                <>
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  <span>Save to Cloud</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={isImportingLocal}
+              onClick={() => setLocalDraft(null)}
+              className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-500 transition-colors hover:bg-emerald-100/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-emerald-900/30 dark:hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </section>
+      )}
 
       <section
         aria-labelledby="project-list-title"

@@ -30,6 +30,7 @@ interface CanvasDrawerProps {
   edges: CanvasEdge[];
   currentUserId: string;
   isProjectOwner: boolean;
+  localMode?: boolean;
   onClose: () => void;
   onUpdateNode: (nodeId: string, updates: Partial<CanvasNode>) => void | Promise<void>;
   onDeleteNode: (nodeId: string) => void;
@@ -75,6 +76,7 @@ function NodeDrawer({
   edges,
   currentUserId,
   isProjectOwner,
+  localMode = false,
   onClose,
   onUpdateNode,
   onDeleteNode,
@@ -127,8 +129,8 @@ function NodeDrawer({
       : isAnnotation
         ? "Note"
         : "Milestone";
-  const editable = node.claimed_by === currentUserId;
-  const claimedByOther = Boolean(node.claimed_by && !editable);
+  const editable = localMode || node.claimed_by === currentUserId;
+  const claimedByOther = !localMode && Boolean(node.claimed_by && !editable);
   const holderName =
     node.claim_holder?.fullName && node.claim_holder.fullName !== "You"
       ? node.claim_holder.fullName
@@ -330,62 +332,64 @@ function NodeDrawer({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div
-            className={`shrink-0 border-b px-5 py-3 ${claimedByOther ? "border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/20" : "border-neutral-100 bg-neutral-50 dark:border-[#283548] dark:bg-[#121721]/60"}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                {claimedByOther ? (
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+          {!localMode && (
+            <div
+              className={`shrink-0 border-b px-5 py-3 ${claimedByOther ? "border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/20" : "border-neutral-100 bg-neutral-50 dark:border-[#283548] dark:bg-[#121721]/60"}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                  {claimedByOther ? (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {editable
+                      ? "You have edit access"
+                      : claimedByOther
+                        ? `Editing: ${holderName}`
+                        : "Claim this node to make changes"}
+                  </span>
+                </p>
+                {editable ? (
+                  <button
+                    type="button"
+                    disabled={isReleasing}
+                    onClick={() => void release()}
+                    className={`${BUTTON} disabled:opacity-50`}
+                  >
+                    {isReleasing ? "Saving…" : "Release"}
+                  </button>
+                ) : claimedByOther ? (
+                  <button type="button" onClick={() => onRequestClaim(node)} className={BUTTON}>
+                    Request access
+                  </button>
                 ) : (
-                  <Unlock className="h-3.5 w-3.5 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => onClaimNode(node.id)}
+                    className="rounded-lg bg-neutral-900 px-3 py-2 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-emerald-600"
+                  >
+                    Claim to edit
+                  </button>
                 )}
-                <span>
-                  {editable
-                    ? "You have edit access"
-                    : claimedByOther
-                      ? `Editing: ${holderName}`
-                      : "Claim this node to make changes"}
-                </span>
-              </p>
-              {editable ? (
+              </div>
+              {claimedByOther && isProjectOwner && onForceUnlock && (
                 <button
                   type="button"
-                  disabled={isReleasing}
-                  onClick={() => void release()}
-                  className={`${BUTTON} disabled:opacity-50`}
+                  onClick={() => onForceUnlock(node.id)}
+                  className="mt-2 text-[11px] font-semibold text-amber-800 underline underline-offset-2 dark:text-amber-400"
                 >
-                  {isReleasing ? "Saving…" : "Release"}
-                </button>
-              ) : claimedByOther ? (
-                <button type="button" onClick={() => onRequestClaim(node)} className={BUTTON}>
-                  Request access
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onClaimNode(node.id)}
-                  className="rounded-lg bg-neutral-900 px-3 py-2 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-emerald-600"
-                >
-                  Claim to edit
+                  Release collaborator&apos;s lock as owner
                 </button>
               )}
+              {saveError && (
+                <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+                  {saveError}
+                </p>
+              )}
             </div>
-            {claimedByOther && isProjectOwner && onForceUnlock && (
-              <button
-                type="button"
-                onClick={() => onForceUnlock(node.id)}
-                className="mt-2 text-[11px] font-semibold text-amber-800 underline underline-offset-2 dark:text-amber-400"
-              >
-                Release collaborator&apos;s lock as owner
-              </button>
-            )}
-            {saveError && (
-              <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-                {saveError}
-              </p>
-            )}
-          </div>
+          )}
 
           <div className="space-y-6 px-5 py-5">
             <div>

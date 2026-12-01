@@ -10,7 +10,8 @@ import { useMobileNav } from "@/lib/mobile-nav-context";
 export default function DashboardContentFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { toggle } = useMobileNav();
-  const isProjectCanvas = pathname?.startsWith("/dashboard/projects/");
+  const isProjectCanvas = pathname === "/" || pathname?.startsWith("/dashboard/projects/");
+  const isGuestRoute = pathname === "/" || pathname === "/updates" || pathname === "/pricing";
 
   if (isProjectCanvas) {
     return (
@@ -23,13 +24,15 @@ export default function DashboardContentFrame({ children }: { children: React.Re
   const pageTitle =
     pathname === "/dashboard"
       ? "Projects"
-      : pathname === "/dashboard/updates"
+      : pathname === "/dashboard/updates" || pathname === "/updates"
         ? "Updates"
         : pathname === "/dashboard/subscription"
           ? "Subscription"
-          : pathname === "/dashboard/settings"
-            ? "Settings"
-            : "Workspace";
+          : pathname === "/pricing"
+            ? "Pricing"
+            : pathname === "/dashboard/settings"
+              ? "Settings"
+              : "Workspace";
 
   return (
     <main className="min-h-0 min-w-0 flex-1 overflow-y-auto flex flex-col">
@@ -45,7 +48,7 @@ export default function DashboardContentFrame({ children }: { children: React.Re
             <Menu className="h-4 w-4" />
           </button>
           <div className="flex items-center gap-2">
-            <Link href="/dashboard" className="block">
+            <Link href={isGuestRoute ? "/" : "/dashboard"} className="block">
               <Image
                 src="/images/logo.svg"
                 alt="NovaStage"

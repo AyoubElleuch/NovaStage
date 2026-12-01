@@ -41,11 +41,11 @@ export default function AuthPageShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex items-center gap-2.5">
             <Link
-              href="/#live-canvas"
+              href="/"
               className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 shadow-2xs transition-colors hover:border-neutral-300 hover:bg-neutral-50 hover:text-neutral-900 dark:border-[#283548] dark:bg-[#161d27] dark:text-neutral-200 dark:hover:border-[#384961] dark:hover:bg-[#1e2634] dark:hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-neutral-100"
             >
               <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Interactive Demo</span>
+              <span>Back to Canvas</span>
             </Link>
             <ThemeToggle />
           </div>

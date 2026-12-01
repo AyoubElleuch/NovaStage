@@ -47,8 +47,10 @@ export default async function RootLayout({
             __html: `
               try {
                 const theme = localStorage.getItem('novastage-theme');
-                const embedSystemDark = theme !== 'light' && theme !== 'dark' && location.pathname.startsWith('/share/') && location.pathname.replace(/[/]+$/, '').endsWith('/embed') && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                if (theme === 'dark' || embedSystemDark) {
+                const isEmbed = location.pathname.startsWith('/share/') && location.pathname.replace(/[/]+$/, '').endsWith('/embed');
+                const embedSystemDark = theme !== 'light' && theme !== 'dark' && isEmbed && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const defaultDark = theme !== 'light' && theme !== 'dark' && !isEmbed;
+                if (theme === 'dark' || embedSystemDark || defaultDark) {
                   document.documentElement.classList.add('dark');
                   document.documentElement.setAttribute('data-theme', 'dark');
                 } else {
