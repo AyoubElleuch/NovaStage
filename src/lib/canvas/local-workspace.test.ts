@@ -117,7 +117,10 @@ describe("local-workspace browser storage", () => {
       },
       storage,
     );
-    storage.setItem(`novastage:notebook:${LOCAL_PROJECT_ID}:entries`, '{"notes":[],"questions":[]}');
+    storage.setItem(
+      `novastage:notebook:${LOCAL_PROJECT_ID}:entries`,
+      '{"notes":[],"questions":[]}',
+    );
 
     const renamed = renameLocalCanvas("Payments Design", storage);
     expect(renamed).toBe("Payments Design");

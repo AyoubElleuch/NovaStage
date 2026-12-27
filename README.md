@@ -4,7 +4,7 @@ Real-time collaborative canvas for engineering roadmaps and AWS architecture dia
 
 [![CI Pipeline](https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml/badge.svg)](https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/Beta-v1.2.1-10b981)](#beta-v121)
-[![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase)](https://supabase.com/)
 
@@ -28,7 +28,7 @@ NovaStage gives engineering teams a shared workspace for delivery planning and c
 
 This release adds editable Google Cloud services alongside AWS and keeps the canvas toolbar centered when resource details open. Focus selection sits below Find, and the radar stays clear of the toolbar.
 
-See the [v1.2.0 release notes](docs/releases/v1.2.0-pr.md), [technical report and before/after screenshots](docs/canvas-generation-rebuild.md), and [layout contract and limitations](docs/aws-architecture-layout.md).
+See the [v1.2.1 release notes](docs/releases/v1.2.1-pr.md), [v1.2.0 release notes](docs/releases/v1.2.0-pr.md), [technical report and before/after screenshots](docs/canvas-generation-rebuild.md), and [layout contract and limitations](docs/aws-architecture-layout.md).
 
 Apply migrations through `029_google_cloud_canvas.sql` before deploying this release. No existing saved canvas is automatically rearranged.
 
@@ -40,7 +40,7 @@ Built-in previews use `accept_canvas_ai_preview` and the transactional `apply_ca
 
 | Area                     | Implementation                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------ |
-| Framework                | Next.js 16.4, React 19, TypeScript                                             |
+| Framework                | Next.js 16.5, React 19, TypeScript                                             |
 | UI                       | Tailwind CSS 4, Lucide icons, HTML cards and SVG connections                   |
 | Data and collaboration   | Supabase PostgreSQL, row-level security, realtime broadcasts                   |
 | Leases and rate limiting | Upstash Redis with database-backed fallbacks where supported                   |
@@ -126,6 +126,10 @@ public/aws-icons/        Official AWS service symbols and attribution
 ```
 
 For the HTTP API inventory and session-cookie authentication, see [docs/api-sdk.md](docs/api-sdk.md) and [public/openapi.yaml](public/openapi.yaml).
+
+## Contributing
+
+Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Contributors](CONTRIBUTORS.md), and [Security Policy](SECURITY.md).
 
 ## License
 
