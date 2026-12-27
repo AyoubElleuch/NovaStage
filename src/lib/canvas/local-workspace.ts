@@ -94,7 +94,12 @@ function normalizeHistory(history: unknown): History {
   const candidate = history as Partial<History>;
   if (!Array.isArray(candidate.entries)) return emptyHistory();
   const index = candidate.index;
-  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > candidate.entries.length) {
+  if (
+    typeof index !== "number" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index > candidate.entries.length
+  ) {
     return emptyHistory();
   }
   return {
@@ -117,9 +122,13 @@ export function readLocalCanvas(
       return emptyLocalCanvas();
     }
 
-    const validNodes = parsed.nodes.filter(
-      (node): node is CanvasNode =>
-        Boolean(node && typeof node === "object" && typeof node.id === "string" && typeof node.title === "string"),
+    const validNodes = parsed.nodes.filter((node): node is CanvasNode =>
+      Boolean(
+        node &&
+        typeof node === "object" &&
+        typeof node.id === "string" &&
+        typeof node.title === "string",
+      ),
     );
     const nodes = normalizeLocalNodes(validNodes);
     const nodeIds = new Set(nodes.map((node) => node.id));
@@ -128,7 +137,10 @@ export function readLocalCanvas(
     return {
       version: 1,
       name: sanitizeLocalCanvasName(parsed.name),
-      updatedAt: typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : 0,
+      updatedAt:
+        typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt)
+          ? parsed.updatedAt
+          : 0,
       nodes,
       edges,
       history: normalizeHistory(parsed.history),

@@ -81,9 +81,7 @@ export default function DashboardSidebar({
   const { isOpen: isMobileOpen, setIsOpen: setIsMobileOpen } = useMobileNav();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [isProjectsExpanded, setIsProjectsExpanded] = useState(
-    isGuest
-      ? true
-      : pathname === "/dashboard" || pathname.startsWith("/dashboard/projects/"),
+    isGuest ? true : pathname === "/dashboard" || pathname.startsWith("/dashboard/projects/"),
   );
   const isAdmin = !isGuest && (userRole === "admin" || userRole === "super_admin");
   const collapsed = isMobile ? false : isCollapsed;

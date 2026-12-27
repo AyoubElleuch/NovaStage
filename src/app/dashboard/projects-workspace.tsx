@@ -868,9 +868,9 @@ export default function ProjectsWorkspace() {
                 Unsynced browser canvas: &ldquo;{localDraft.name}&rdquo;
               </h2>
               <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300">
-                Found {localDraft.nodes.length}{" "}
-                {localDraft.nodes.length === 1 ? "item" : "items"} saved locally in this browser
-                before signing in. Save it as a cloud project to collaborate and use AI.
+                Found {localDraft.nodes.length} {localDraft.nodes.length === 1 ? "item" : "items"}{" "}
+                saved locally in this browser before signing in. Save it as a cloud project to
+                collaborate and use AI.
               </p>
             </div>
           </div>
