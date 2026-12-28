@@ -517,9 +517,9 @@ try {
       assert.equal(await cloud.getByRole("option").count(), 1);
       await cloud.getByRole("option").click();
       assert.equal(await region.inputValue(), "europe-west1");
-      await cloud.screenshot({ path: resolve(output, "google-cloud-desktop.png") });
-      await cloud.getByTitle("Switch to dark mode", { exact: true }).click();
       await cloud.screenshot({ path: resolve(output, "google-cloud-dark.png") });
+      await cloud.getByTitle("Switch to light mode", { exact: true }).click();
+      await cloud.screenshot({ path: resolve(output, "google-cloud-desktop.png") });
       await save(
         (body) => body.action === "delete_node",
         () =>
@@ -714,7 +714,6 @@ try {
   await check(
     "AI controls keep dark-theme contrast, disable empty-prompt hover, and use the custom mode picker",
     async () => {
-      await page.getByRole("button", { name: "Toggle dark mode", exact: true }).click();
       await page.getByRole("button", { name: "Toggle AI Assistant", exact: true }).click();
       const assistant = page.getByRole("dialog", { name: "AI assistant", exact: true });
       await assistant.getByRole("button", { name: "Your AI", exact: true }).click();
@@ -827,7 +826,6 @@ try {
       assert.match(await picker.innerText(), /AWS Architecture/);
       await page.screenshot({ path: resolve(output, "desktop-ai-dark-hover.png") });
       await page.getByRole("button", { name: "Close AI Assistant", exact: true }).click();
-      await page.getByRole("button", { name: "Toggle dark mode", exact: true }).click();
       assert.equal(
         state.mutations.length,
         0,
@@ -1298,8 +1296,8 @@ try {
           .getByRole("button", { name: "Invite code copied NS-TEST0", exact: true })
           .waitFor();
         assert.equal(await phone.evaluate(() => navigator.clipboard.readText()), "NS-TEST0");
-        await menu.getByRole("button", { name: "Switch to dark mode", exact: true }).click();
-        await menu.getByRole("button", { name: "Switch to light mode", exact: true }).waitFor();
+        await menu.getByRole("button", { name: "Switch to light mode", exact: true }).click();
+        await menu.getByRole("button", { name: "Switch to dark mode", exact: true }).waitFor();
         await menu.getByRole("button", { name: "Close canvas options", exact: true }).click();
         await phone.getByRole("button", { name: "Canvas tools", exact: true }).click();
         const tools = phone.getByRole("region", { name: "Canvas tools", exact: true });
