@@ -8,7 +8,23 @@ import { layoutAWSArchitecture } from "../canvas/aws-layout";
 vi.mock("./gemini", () => ({ callGemini: vi.fn() }));
 vi.mock("./phases/decompose", () => ({ decomposePrompt: async () => undefined }));
 
-describe("AWS provider wire contract through orchestration", () => {
+describe("Cloud provider wire contract through orchestration", () => {
+  it.each([
+    ["gcp_architecture", "cloud-run"],
+    ["aws_architecture", "lambda"],
+  ] as const)("accepts a minimal %s response without workflow fields", async (mode, serviceId) => {
+    vi.mocked(callGemini)
+      .mockReset()
+      .mockResolvedValue({
+        summary: "One function",
+        serviceNodes: [{ tempId: "app", serviceId }],
+        groups: [],
+        dataFlowEdges: [],
+      });
+    const graph = await executeAIPipeline("simple function", mode);
+    expect(graph).toMatchObject({ mode, milestones: [], edges: [], serviceNodes: [{ serviceId }] });
+    expect(callGemini).toHaveBeenCalledTimes(1);
+  });
   it.each(["aws_architecture"] as const)(
     "preserves empty-boundary removals on %s updates",
     async (mode) => {

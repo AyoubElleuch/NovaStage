@@ -1,20 +1,5 @@
 import { PromptDecomposition } from "../types";
 import { getAWSTemplateGuidance } from "./aws-templates";
-import { AWS_WEB_APP_FEW_SHOT_EXAMPLE } from "./aws-few-shot-examples";
-
-function providerExample(example: typeof AWS_WEB_APP_FEW_SHOT_EXAMPLE) {
-  return {
-    ...example,
-    serviceNodes: (example.serviceNodes || []).map((service) => {
-      const { config, ...rest } = service;
-      return {
-        ...rest,
-        configEntries: Object.entries(config || {}).map(([key, value]) => ({ key, value })),
-      };
-    }),
-  };
-}
-
 export function buildAWSGenerationSystemInstruction(
   prompt: string,
   decomposition?: PromptDecomposition,
@@ -80,7 +65,5 @@ CRITICAL AWS ARCHITECTURAL STANDARDS:
 
 ${domainGuidanceText}
 
-GOLD STANDARD REFERENCE ARCHITECTURE:
-${JSON.stringify(providerExample(AWS_WEB_APP_FEW_SHOT_EXAMPLE), null, 2)}
 `;
 }

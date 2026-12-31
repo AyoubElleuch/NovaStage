@@ -1,3 +1,4 @@
+import { getGCPService } from "../canvas/cloud-services";
 import type { AIWorkflowResult, PromptDecomposition } from "./types";
 import { getAWSServiceDefinition, normalizeAWSServiceId } from "@/lib/canvas/aws-catalog-lookup";
 import { architectureTopologyIssues, normalizeArchitectureTopology } from "./architecture-topology";
@@ -27,7 +28,10 @@ export function normalizeArchitectureResult(
       const existingConfig = service.config && !Array.isArray(service.config) ? service.config : {};
       return {
         ...service,
-        serviceId: normalizeAWSServiceId(service.serviceId),
+        serviceId:
+          result.mode === "gcp_architecture"
+            ? service.serviceId.trim().toLowerCase()
+            : normalizeAWSServiceId(service.serviceId),
         config: { ...entryConfig, ...existingConfig },
         configEntries: undefined,
       };
@@ -53,16 +57,18 @@ export function evaluateArchitectureQuality(
   const explicitlySmall = /\b(minimal|tiny|simple|static|proof of concept|poc|prototype)\b/i.test(
     prompt,
   );
-  const minimumServices = explicitlySmall
-    ? 1
-    : decomposition?.complexityTier === "enterprise"
-      ? 9
-      : decomposition?.complexityTier === "advanced"
-        ? 7
-        : 6;
+  const complex =
+    !explicitlySmall &&
+    result.intent !== "update_pipeline" &&
+    (/\b(production|complex|enterprise|multi-region|highly available|advanced)\b/i.test(prompt) ||
+      decomposition?.complexityTier === "enterprise");
+  const minimumServices = complex ? 6 : 1;
   const issues: string[] = architectureTopologyIssues(result);
   try {
-    assertSemanticGraph({ ...result, mode: result.mode || "aws_architecture" }, "aws_architecture");
+    assertSemanticGraph(
+      { ...result, mode: result.mode || "aws_architecture" },
+      result.mode || "aws_architecture",
+    );
   } catch (error) {
     issues.push(error instanceof Error ? error.message : "Invalid architecture");
   }
@@ -72,12 +78,14 @@ export function evaluateArchitectureQuality(
       `Only ${services.length} services were provided; at least ${minimumServices} purposeful services are required`,
     );
   }
-  const unknownServices = services.filter(
-    (service) => !getAWSServiceDefinition(normalizeAWSServiceId(service.serviceId)),
+  const unknownServices = services.filter((service) =>
+    result.mode === "gcp_architecture"
+      ? !getGCPService(service.serviceId)
+      : !getAWSServiceDefinition(normalizeAWSServiceId(service.serviceId)),
   );
   if (unknownServices.length > 0) {
     issues.push(
-      `Unknown AWS service IDs: ${unknownServices.map((service) => service.serviceId).join(", ")}`,
+      `Unknown cloud service IDs: ${unknownServices.map((service) => service.serviceId).join(", ")}`,
     );
   }
   const minimumEdges = Math.max(services.length - 1, 0);
@@ -89,14 +97,20 @@ export function evaluateArchitectureQuality(
   const configured = services.filter(
     (service) => service.config && Object.keys(service.config).length >= 2,
   ).length;
-  if (services.length > 0 && configured / services.length < 0.5) {
+  if (complex && !groups.length)
+    issues.push("Group related services by responsibility or deployment boundary.");
+  if (edges.some((edge) => !edge.label?.trim()))
+    issues.push("Name each flow with its payload or action.");
+  if (complex && services.length > 0 && configured / services.length < 0.5) {
     issues.push("Fewer than half of the services include concrete operational configuration");
   }
-  const vpcHosted = services.some((service) =>
-    ["ec2", "ecs", "eks", "fargate", "rds", "aurora", "elasticache", "elb"].includes(
-      normalizeAWSServiceId(service.serviceId),
-    ),
-  );
+  const vpcHosted =
+    result.mode !== "gcp_architecture" &&
+    services.some((service) =>
+      ["ec2", "ecs", "eks", "fargate", "rds", "aurora", "elasticache", "elb"].includes(
+        normalizeAWSServiceId(service.serviceId),
+      ),
+    );
   if (vpcHosted && !groups.some((group) => group.style === "vpc")) {
     issues.push("VPC-hosted services were returned without a VPC boundary");
   }
@@ -115,7 +129,7 @@ export function hasUsableArchitecture(result: AIWorkflowResult | null): result i
     return false;
   }
   try {
-    assertSemanticGraph({ ...result, mode: "aws_architecture" });
+    assertSemanticGraph({ ...result, mode: result.mode || "aws_architecture" });
   } catch {
     return false;
   }
@@ -134,7 +148,13 @@ export function hasUsableArchitecture(result: AIWorkflowResult | null): result i
   return (
     serviceIds.size >= 1 &&
     architectureTopologyIssues(result).length === 0 &&
-    result.serviceNodes.every((service) => Boolean(getAWSServiceDefinition(service.serviceId))) &&
+    result.serviceNodes.every((service) =>
+      Boolean(
+        result.mode === "gcp_architecture"
+          ? getGCPService(service.serviceId)
+          : getAWSServiceDefinition(service.serviceId),
+      ),
+    ) &&
     (serviceIds.size === 1 || validEdges.length >= Math.min(2, serviceIds.size - 1))
   );
 }

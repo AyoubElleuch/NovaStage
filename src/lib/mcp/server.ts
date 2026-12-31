@@ -8,7 +8,7 @@ import { buildGeneratedGraph } from "@/lib/canvas/generated-graph";
 import catalog from "@/lib/canvas/aws-catalog.json";
 import { workflowSchema, prepareWorkflow } from "./workflow";
 import type { McpScope } from "./auth";
-import { AI_GENERATION_MODES, isAIGenerationMode } from "@/lib/ai/types";
+import { MCP_GENERATION_MODES, isMCPGenerationMode } from "@/lib/ai/types";
 
 const result = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
@@ -52,7 +52,7 @@ export function createCanvasMcpServer(scope: McpScope) {
         .eq("project_id", scope.projectId)
         .eq("user_id", scope.userId)
         .eq("status", "pending")
-        .in("mode", [...AI_GENERATION_MODES])
+        .in("mode", [...MCP_GENERATION_MODES])
         .order("created_at", { ascending: true })
         .limit(10);
       if (scope.requestId) query = query.eq("id", scope.requestId);
@@ -124,7 +124,7 @@ export function createCanvasMcpServer(scope: McpScope) {
           .eq("user_id", scope.userId)
           .eq("status", "pending")
           .maybeSingle();
-        if (error || !request || !isAIGenerationMode(request.mode))
+        if (error || !request || !isMCPGenerationMode(request.mode))
           throw new Error("This pending generation request is no longer available.");
         expectedMode = request.mode;
       }

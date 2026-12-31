@@ -118,7 +118,7 @@ export const workflowSchema = z.discriminatedUnion("mode", [
 export function assertWorkflowMode(input: AIWorkflowResult, expectedMode: AIGenerationMode) {
   if (input.mode !== expectedMode)
     throw new Error(`This request requires ${expectedMode}; the diagram mode cannot be changed.`);
-  if (expectedMode === "aws_architecture") {
+  if (expectedMode !== "workflow") {
     if (input.milestones.length || input.edges.length || !input.serviceNodes?.length) {
       throw new Error(
         "AWS Architecture requires AWS services and optional groups/connections, with no task nodes or milestone dependencies.",

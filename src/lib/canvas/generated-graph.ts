@@ -2,6 +2,7 @@ import type { CanvasNode, CanvasEdge } from "@/lib/canvas/types";
 import type { AIWorkflowResult } from "@/lib/ai/types";
 import { normalizeArchitectureTopology } from "@/lib/ai/architecture-topology";
 import { autoLayoutNodes } from "@/lib/canvas/auto-layout";
+import { createCloudServiceNodeData } from "./cloud-services";
 import { createAWSServiceNodeData } from "@/lib/canvas/aws-service-node";
 import { architectureHandles } from "@/lib/canvas/architecture-routing";
 import { assertWorkflowMode } from "../mcp/workflow";
@@ -16,7 +17,8 @@ export function buildGeneratedGraph(
   existing: CanvasNode[],
   retained: CanvasNode[] = [],
 ) {
-  if (!isAIGenerationMode(input.mode)) throw new Error("Choose Workflow or AWS Architecture.");
+  if (!isAIGenerationMode(input.mode))
+    throw new Error("Choose Workflow, AWS Architecture or Google Cloud Architecture.");
   assertWorkflowMode(input, input.mode);
   assertSemanticGraph(input);
   const workflow = normalizeArchitectureTopology(input);
@@ -86,9 +88,17 @@ export function buildGeneratedGraph(
   for (const service of [...(workflow.serviceNodes || [])].sort((a, b) =>
     a.tempId.localeCompare(b.tempId),
   )) {
+    const cloud =
+      workflow.mode === "gcp_architecture"
+        ? createCloudServiceNodeData("gcp", service.serviceId)
+        : null;
+    if (cloud?.gcp_metadata) {
+      cloud.gcp_metadata.region = service.region || cloud.gcp_metadata.region;
+      cloud.gcp_metadata.config = { ...cloud.gcp_metadata.config, ...service.config };
+    }
     nodes.push({
       ...base(service.tempId, service.name || service.serviceId, "aws_service"),
-      ...createAWSServiceNodeData(service.serviceId, service.region, service.config),
+      ...(cloud ?? createAWSServiceNodeData(service.serviceId, service.region, service.config)),
       title: service.name || service.serviceId,
       description: service.description || "",
       parent_group_id: service.parentGroupTempId ? resolve(service.parentGroupTempId) : null,
@@ -107,7 +117,7 @@ export function buildGeneratedGraph(
     ...workflow.edges.map((edge) => ({
       ...edge,
       edgeType: "dependency" as const,
-      label: undefined as string | undefined,
+      label: edge.label,
     })),
     ...(workflow.dataFlowEdges || []),
   ]) {

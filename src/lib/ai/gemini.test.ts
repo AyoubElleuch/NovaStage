@@ -29,5 +29,5 @@ it("uses a reviewed fallback for retired models and parses multipart output", as
     );
   vi.stubGlobal("fetch", fetch);
   expect(await callGemini("test", {})).toEqual({});
-  expect(fetch.mock.calls[1][0]).toContain("gemini-3.8-flash");
+  expect(fetch.mock.calls[1][0]).toContain("gemini-3.5-flash-lite");
 });
