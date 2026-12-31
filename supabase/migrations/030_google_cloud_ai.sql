@@ -1,5 +1,6 @@
-alter table public.canvas_ai_previews drop constraint canvas_ai_previews_mode_check,
-  add constraint canvas_ai_previews_mode_check check (mode in ('workflow','aws_architecture','gcp_architecture'));
+alter table public.canvas_ai_previews
+  drop constraint canvas_ai_previews_mode_check,
+  add constraint canvas_ai_previews_mode_check check (mode in ('workflow', 'aws_architecture', 'gcp_architecture'));
 
 create or replace function public.apply_canvas_ai_graph (p_project_id uuid, p_user_id uuid, p_mode text, p_graph jsonb)
   returns void
@@ -8,7 +9,11 @@ create or replace function public.apply_canvas_ai_graph (p_project_id uuid, p_us
   set search_path = public
   as $$
 declare
-  service_type text := case when p_mode = 'gcp_architecture' then 'gcp_service' else 'aws_service' end;
+  service_type text := case when p_mode = 'gcp_architecture' then
+    'gcp_service'
+  else
+    'aws_service'
+  end;
   n jsonb;
   cp jsonb;
   e jsonb;
