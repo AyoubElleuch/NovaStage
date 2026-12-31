@@ -13,7 +13,7 @@ import { getProjectCanvasData } from "@/lib/canvas/server";
 import { buildMcpGraph } from "@/lib/mcp/graph";
 import { checkRateLimitAsync } from "@/lib/security/rate-limit";
 import { isSameOriginRequest } from "@/lib/security/request-origin";
-import { AI_GENERATION_MODES, isAIGenerationMode } from "@/lib/ai/types";
+import { MCP_GENERATION_MODES, isMCPGenerationMode } from "@/lib/ai/types";
 
 type Context = { params: Promise<{ slug: string }> };
 const reply = (body: unknown, status = 200) =>
@@ -47,7 +47,7 @@ async function handle(request: Request, context: Context) {
           .eq("project_id", project.id)
           .eq("user_id", user.id)
           .in("status", ["pending", "ready", "applying", "failed"])
-          .in("mode", [...AI_GENERATION_MODES])
+          .in("mode", [...MCP_GENERATION_MODES])
           .order("created_at", { ascending: false })
           .limit(10),
       ]);
@@ -89,7 +89,7 @@ async function handle(request: Request, context: Context) {
     }
     if (body?.action === "request" || body?.action === "launch") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      if (!prompt || prompt.length > 8000 || !isAIGenerationMode(body.mode))
+      if (!prompt || prompt.length > 8000 || !isMCPGenerationMode(body.mode))
         return reply(
           {
             error:
@@ -161,7 +161,7 @@ async function handle(request: Request, context: Context) {
       .maybeSingle();
     if (error) throw error;
     if (!draft) return reply({ error: "This draft is no longer available." }, 409);
-    if (!isAIGenerationMode(draft.mode))
+    if (!isMCPGenerationMode(draft.mode))
       return reply({ error: "Choose Workflow or AWS Architecture and generate a new draft." }, 409);
     let prepared;
     try {

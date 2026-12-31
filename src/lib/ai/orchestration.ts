@@ -22,7 +22,7 @@ export function resolveGenerationOperation(
   const hasRelevantContent = nodes.some((node) => {
     const type = node.node_type || "milestone";
     if (mode === "workflow") return type === "milestone";
-    return type === "aws_service" || type === "group";
+    return type === (mode === "gcp_architecture" ? "gcp_service" : "aws_service");
   });
 
   if (!hasRelevantContent) return "create";

@@ -57,7 +57,7 @@ const WORKFLOW_SCHEMA = {
             },
           },
         },
-        required: ["title", "checkpoints"],
+        required: ["tempId", "title", "checkpoints"],
       },
     },
     edges: {
@@ -67,8 +67,9 @@ const WORKFLOW_SCHEMA = {
         properties: {
           fromId: { type: "STRING" },
           toId: { type: "STRING" },
+          label: { type: "STRING" },
         },
-        required: ["fromId", "toId"],
+        required: ["fromId", "toId", "label"],
       },
     },
     deletedMilestoneIds: {
@@ -92,7 +93,11 @@ export async function generateDeepWorkflow(
   // Format existing canvas context into clear text
   let contextDescription =
     "The canvas is currently empty. Generate a brand-new comprehensive pipeline.";
-  if (context?.existingMilestones && context.existingMilestones.length > 0) {
+  if (
+    context?.operation === "update" &&
+    context?.existingMilestones &&
+    context.existingMilestones.length > 0
+  ) {
     const simplifiedMilestones = context.existingMilestones.map((m, idx) => ({
       id: m.id,
       stepNumber: idx + 1,
@@ -110,6 +115,7 @@ export async function generateDeepWorkflow(
 
     const simplifiedEdges = (context.existingEdges || []).map((e) => ({
       fromId: e.sourceId,
+      label: e.label,
       toId: e.targetId,
     }));
 
@@ -145,6 +151,21 @@ export async function generateDeepWorkflow(
         decomposition,
       };
       assertSemanticGraph(workflow, "workflow");
+      if (
+        attempt === 0 &&
+        context?.operation !== "update" &&
+        /\b(parallel|concurrent|independent|fork|branching)\b/i.test(prompt)
+      ) {
+        const edges = workflow.edges;
+        if (
+          new Set(edges.map((e) => e.fromId)).size === edges.length &&
+          new Set(edges.map((e) => e.toId)).size === edges.length &&
+          edges.length >= workflow.milestones.length - 1
+        )
+          throw new Error(
+            "The request calls for parallel work. Separate independent deliverables and join at integration.",
+          );
+      }
       return workflow;
     } catch (error) {
       feedback =

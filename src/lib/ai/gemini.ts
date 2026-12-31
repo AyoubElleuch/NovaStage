@@ -30,7 +30,7 @@ export interface GeminiCallOptions {
 }
 
 // Reviewed against Google's Free tier pricing. Model discovery omits billing eligibility.
-const models = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const models = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
 export async function callGemini<T>(
   prompt: string,
   schema: object,
@@ -42,19 +42,22 @@ export async function callGemini<T>(
   };
   if (!apiKey) return fail("Gemini is not configured. Check GEMINI_API_KEY on the server.");
   const timeout = AbortSignal.timeout(50_000);
-  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const deadline = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const body = JSON.stringify({
     systemInstruction: options?.systemInstruction
       ? { parts: [{ text: options.systemInstruction }] }
       : undefined,
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
+      thinkingConfig: { thinkingLevel: "LOW" },
       temperature: options?.temperature ?? 0.2,
       responseMimeType: "application/json",
       responseSchema: schema,
     },
   });
   for (const model of models) {
+    const signal =
+      model === models[0] ? AbortSignal.any([deadline, AbortSignal.timeout(18000)]) : deadline;
     try {
       const response = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
@@ -86,7 +89,8 @@ export async function callGemini<T>(
         .join("");
       return output ? (JSON.parse(output) as T) : null;
     } catch (error) {
-      if (signal.aborted)
+      if (signal.aborted && !deadline.aborted) continue;
+      if (deadline.aborted)
         return fail("Gemini timed out or the request was cancelled. Try a smaller change.");
       if (error instanceof SyntaxError) return null;
       if (error instanceof TypeError)

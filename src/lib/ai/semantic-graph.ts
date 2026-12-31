@@ -1,3 +1,4 @@
+import { getGCPService } from "../canvas/cloud-services";
 import { getAWSServiceDefinition } from "../canvas/aws-catalog-lookup";
 import { EDGE_TYPES } from "../canvas/types";
 import { isAIGenerationMode, type AIGenerationMode, type AIWorkflowResult } from "./types";
@@ -11,7 +12,8 @@ export function assertSemanticGraph(
   const fail = (message: string): never => {
     throw new Error(`Invalid ${mode} graph: ${message}`);
   };
-  if (!isAIGenerationMode(mode)) fail("choose Workflow or AWS Architecture.");
+  if (!isAIGenerationMode(mode))
+    fail("choose Workflow, AWS Architecture or Google Cloud Architecture.");
   for (const field of [
     "milestones",
     "edges",
@@ -50,7 +52,7 @@ export function assertSemanticGraph(
     dependencies.length ||
     input.deletedMilestoneIds?.length
   )
-    fail("AWS Architecture requires services, groups and connections only, with no task nodes.");
+    fail("Cloud architecture requires services, groups and connections only, with no task nodes.");
   if (
     milestones.length > 60 ||
     services.length > 100 ||
@@ -94,7 +96,9 @@ export function assertSemanticGraph(
     });
   }
   for (const node of services) {
-    if (!getAWSServiceDefinition(node.serviceId))
+    if (mode === "gcp_architecture") {
+      if (!getGCPService(node.serviceId)) fail("Unknown Google Cloud service: " + node.serviceId);
+    } else if (!getAWSServiceDefinition(node.serviceId))
       fail(`Unknown AWS service: ${node.serviceId}. Search the catalog first.`);
     // Catalog names are a safe display fallback for wire formats without a custom label.
     if (node.name !== undefined) label(node.name, node.tempId);
@@ -151,7 +155,7 @@ export function assertSemanticGraph(
       fail(
         `Architecture connection ${edge.fromId} → ${edge.toId} requires an architecture edge type.`,
       );
-  if (mode === "aws_architecture") {
+  if (mode !== "workflow") {
     const issues = architectureTopologyIssues(input);
     if (issues.length) fail(issues.join("; "));
   }

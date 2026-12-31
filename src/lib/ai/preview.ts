@@ -31,6 +31,13 @@ export const MODE_COPY: Record<
     item: "milestone",
     plural: "milestones",
   },
+  gcp_architecture: {
+    label: "Google Cloud Architecture",
+    builds: "Google Cloud services, groups and data flows.",
+    leavesAlone: "AWS resources and milestones stay unchanged.",
+    item: "Google Cloud resource",
+    plural: "Google Cloud resources",
+  },
   aws_architecture: {
     label: "AWS Architecture",
     builds: "AWS services, groups such as VPCs, and the data flow between them.",
@@ -53,7 +60,7 @@ export function previewGeneration(input: {
     const type = node.node_type || "milestone";
     return input.mode === "workflow"
       ? type === "milestone"
-      : type === "aws_service" || type === "group";
+      : type === (input.mode === "gcp_architecture" ? "gcp_service" : "aws_service");
   }).length;
   const resolved = resolveGenerationOperation(
     input.mode,

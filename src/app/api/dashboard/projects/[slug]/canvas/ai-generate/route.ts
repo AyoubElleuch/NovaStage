@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { executeAIPipeline } from "@/lib/ai/pipeline";
 import { CanvasAIContext, isAIGenerationMode } from "@/lib/ai/types";
 import { resolveGenerationOperation } from "@/lib/ai/orchestration";
+import { getServiceMetadata } from "@/lib/canvas/cloud-services";
 import { getProjectCanvasData } from "@/lib/canvas/server";
 import { canvasFingerprint, createCanvasPreview } from "@/lib/canvas/ai-preview";
 import { getAiRequestLimit } from "@/lib/plans";
@@ -64,7 +65,10 @@ export async function POST(request: NextRequest, context: CanvasRouteContext) {
     const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     const mode = body?.mode ?? "workflow";
     if (!isAIGenerationMode(mode)) {
-      return NextResponse.json({ error: "Choose Workflow or AWS Architecture." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Choose Workflow, AWS Architecture or Google Cloud Architecture." },
+        { status: 400 },
+      );
     }
 
     if (!prompt) {
@@ -222,11 +226,22 @@ export async function POST(request: NextRequest, context: CanvasRouteContext) {
       currentCanvasData.nodes,
       body?.operation,
     );
-    const architectureNodeIds = new Set(
-      currentCanvasData.nodes
-        .filter((node) => node.node_type === "aws_service" || node.node_type === "group")
-        .map((node) => node.id),
-    );
+    const serviceType = mode === "gcp_architecture" ? "gcp_service" : "aws_service";
+    const architectureNodeIds = new Set<string>();
+    const byId = new Map(currentCanvasData.nodes.map((n) => [n.id, n]));
+    for (const node of currentCanvasData.nodes) {
+      if (node.node_type !== serviceType) continue;
+      architectureNodeIds.add(node.id);
+      let parent = node.parent_group_id;
+      while (
+        parent &&
+        !architectureNodeIds.has(parent) &&
+        byId.get(parent)?.node_type === "group"
+      ) {
+        architectureNodeIds.add(parent);
+        parent = byId.get(parent)?.parent_group_id;
+      }
+    }
     const aiContext: CanvasAIContext = {
       existingMilestones: currentCanvasData.nodes
         .filter((node) => !node.node_type || node.node_type === "milestone")
@@ -256,32 +271,38 @@ export async function POST(request: NextRequest, context: CanvasRouteContext) {
         .map((e) => ({
           id: e.id,
           sourceId: e.source_node_id,
+          label: e.label,
           targetId: e.target_node_id,
         })),
       existingServiceNodes: currentCanvasData.nodes
-        .filter((node) => node.node_type === "aws_service" && node.aws_metadata)
+        .filter((node) => node.node_type === serviceType && getServiceMetadata(node))
         .map((node) => ({
           id: node.id,
-          serviceId: node.aws_metadata!.serviceId,
+          serviceId: getServiceMetadata(node)!.serviceId,
           name: node.title,
           description: node.description,
-          region: node.aws_metadata!.region,
-          config: node.aws_metadata!.config,
+          region: getServiceMetadata(node)!.region,
+          config: getServiceMetadata(node)!.config,
           parentGroupId: node.parent_group_id,
         })),
       existingGroups: currentCanvasData.nodes
-        .filter((node) => node.node_type === "group" && node.group_metadata)
+        .filter(
+          (node) =>
+            architectureNodeIds.has(node.id) && node.node_type === "group" && node.group_metadata,
+        )
         .map((node) => ({
           id: node.id,
           label: node.group_metadata!.label,
           style: node.group_metadata!.style,
-          childNodeIds: node.group_metadata!.childNodeIds,
+          childNodeIds: node.group_metadata!.childNodeIds.filter((id) =>
+            architectureNodeIds.has(id),
+          ),
           parentGroupId: node.parent_group_id,
         })),
       existingDataFlowEdges: currentCanvasData.edges
         .filter(
           (edge) =>
-            architectureNodeIds.has(edge.source_node_id) ||
+            architectureNodeIds.has(edge.source_node_id) &&
             architectureNodeIds.has(edge.target_node_id),
         )
         .map((edge) => ({

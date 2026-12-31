@@ -1,8 +1,9 @@
+import catalog from "@/lib/canvas/gcp-catalog.json";
+import aws from "@/lib/canvas/aws-catalog.json";
+import { EDGE_TYPES } from "@/lib/canvas/types";
 import { formatDecompositionContext } from "../prompts/decomposition-context";
 /**
- * Phase 2: AWS Architecture Generation
- * Generates comprehensive AWS infrastructure DAGs with VPCs, Subnets, and service nodes.
- */
+ * Shared cloud architecture generation. */
 
 import { CanvasAIContext, AIWorkflowResult, PromptDecomposition } from "../types";
 import { buildAWSGenerationSystemInstruction } from "../prompts/system-generate-aws";
@@ -13,7 +14,7 @@ import {
   normalizeArchitectureResult,
 } from "../architecture-quality";
 
-export const AWS_WORKFLOW_SCHEMA = {
+export const CLOUD_SCHEMA = {
   type: "OBJECT",
   properties: {
     intent: {
@@ -76,11 +77,11 @@ export const AWS_WORKFLOW_SCHEMA = {
         properties: {
           fromId: { type: "STRING" },
           toId: { type: "STRING" },
-          edgeType: { type: "STRING" },
+          edgeType: { type: "STRING", enum: EDGE_TYPES.filter((type) => type !== "dependency") },
           label: { type: "STRING" },
           protocol: { type: "STRING" },
         },
-        required: ["fromId", "toId", "edgeType"],
+        required: ["fromId", "toId", "edgeType", "label"],
       },
     },
     deletedServiceNodeIds: { type: "ARRAY", items: { type: "STRING" } },
@@ -90,83 +91,66 @@ export const AWS_WORKFLOW_SCHEMA = {
 };
 
 /**
- * Execute Phase 2: Generate AWS architecture DAG with Gemini
+ * Generate cloud architecture with Gemini
  */
-export async function generateAWSArchitecture(
+export async function generateCloudArchitecture(
   prompt: string,
   decomposition?: PromptDecomposition,
   context?: CanvasAIContext,
+  mode: "aws_architecture" | "gcp_architecture" = "aws_architecture",
 ): Promise<AIWorkflowResult> {
-  const systemInstruction = buildAWSGenerationSystemInstruction(prompt, decomposition);
-
-  // Format the complete existing topology; update requests must never be blind.
-  let contextDescription =
-    "The canvas is currently empty. Generate a brand-new comprehensive AWS architecture.";
-  const hasCanvasContext = Boolean(
-    context?.existingMilestones?.length ||
-    context?.existingServiceNodes?.length ||
-    context?.existingGroups?.length,
-  );
-  if (hasCanvasContext) {
-    const simplifiedMilestones = (context?.existingMilestones || []).map((m, idx) => ({
-      id: m.id,
-      stepNumber: idx + 1,
-      order: m.order,
-      title: m.title,
-      description: m.description,
-      color: m.color,
-      status: m.status,
-      checkpoints: m.checkpoints.map((cp) => ({
-        id: cp.id,
-        title: cp.title,
-        isCompleted: cp.is_completed,
-      })),
-    }));
-
-    const simplifiedEdges = (context?.existingEdges || []).map((e) => ({
-      fromId: e.sourceId,
-      toId: e.targetId,
-    }));
-
-    contextDescription =
-      `ORCHESTRATION OPERATION: ${context?.operation || "update"}\n` +
-      `Current Canvas Graph State (UUIDs are authoritative):\n${JSON.stringify(
-        {
-          existingMilestones: simplifiedMilestones,
-          existingEdges: simplifiedEdges,
-          existingServiceNodes: context?.existingServiceNodes || [],
-          existingGroups: context?.existingGroups || [],
-          existingDataFlowEdges: context?.existingDataFlowEdges || [],
-        },
-        null,
-        2,
-      )}`;
-  }
-
+  const google = mode === "gcp_architecture";
+  const provider = google ? "Google Cloud" : "AWS";
+  const systemInstruction =
+    (google
+      ? "Design a Google Cloud architecture. Use project and workload groups (custom), regions and actual VPC/subnet boundaries where applicable. Keep managed APIs outside subnets. Use configEntries for concrete runtime, scaling and resilience settings. The application owns all layout."
+      : buildAWSGenerationSystemInstruction(prompt, decomposition)) +
+    "\nUse only these serviceId keys: " +
+    (google ? catalog : aws).services.map((s) => s.id).join(", ") +
+    "\nUse unique tempIds. Omit id on additions. Include only direct children in each group. Label each edge with action or payload and protocol. Show parallel paths, failures, retries and distinct trust or deployment boundaries when relevant. Cover every requested component, keep simple requests small. Empty arrays are valid for unused fields.";
+  const contextDescription =
+    context?.operation === "update"
+      ? "Existing " +
+        provider +
+        " resources (retain UUIDs): " +
+        JSON.stringify({
+          services: context.existingServiceNodes,
+          groups: context.existingGroups,
+          flows: context.existingDataFlowEdges,
+        })
+      : "Create a new " + provider + " diagram.";
   const decompositionContext = formatDecompositionContext(decomposition);
 
   const userPromptText =
     `${contextDescription}${decompositionContext}\n\nUser Request: "${prompt}"\n\n` +
     (context?.operation === "update"
-      ? "Return the complete desired AWS topology after the update. Preserve each retained resource's exact UUID in both id and tempId. Use new_* tempIds only for additions, and list explicit removals in deletedServiceNodeIds/deletedGroupIds."
+      ? "Return the complete desired cloud topology after the update. Preserve each retained resource's exact UUID in both id and tempId. Use new_* tempIds only for additions, and list explicit removals in deletedServiceNodeIds/deletedGroupIds."
       : "Create a distinct new architecture. Do not reuse IDs from existing canvas resources.");
 
-  let result = await callGemini<AIWorkflowResult>(userPromptText, AWS_WORKFLOW_SCHEMA, {
+  let result = await callGemini<AIWorkflowResult>(userPromptText, CLOUD_SCHEMA, {
     systemInstruction,
     temperature: 0.2,
   });
   result = normalizeArchitectureResult(
-    result && context?.operation === "update" ? { ...result, intent: "update_pipeline" } : result,
+    result && {
+      ...result,
+      mode,
+      intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
+    },
   );
   let quality = evaluateArchitectureQuality(result, prompt, decomposition);
   if (!quality.ok) {
     result = await callGemini<AIWorkflowResult>(
       `${userPromptText}\n\nThe previous draft was rejected for these reasons:\n- ${quality.issues.join("\n- ")}\nRegenerate the complete topology and correct every issue.`,
-      AWS_WORKFLOW_SCHEMA,
+      CLOUD_SCHEMA,
       { systemInstruction, temperature: 0.15 },
     );
     result = normalizeArchitectureResult(
-      result && context?.operation === "update" ? { ...result, intent: "update_pipeline" } : result,
+      result && {
+        ...result,
+        mode,
+        intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
+      },
     );
     quality = evaluateArchitectureQuality(result, prompt, decomposition);
   }
@@ -174,14 +158,14 @@ export async function generateAWSArchitecture(
   if (hasUsableArchitecture(result)) {
     if (!quality.ok) {
       console.warn(
-        "[AI Pipeline] Accepting a usable AWS topology after quality retry:",
+        "[AI Pipeline] Accepting a usable cloud topology after quality retry:",
         quality.issues,
       );
     }
     return {
       ...result,
       intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
-      mode: "aws_architecture" as const,
+      mode,
       milestones: [],
       edges: [],
       decomposition,
@@ -189,6 +173,6 @@ export async function generateAWSArchitecture(
   }
 
   throw new Error(
-    "The AI provider did not return a valid AWS topology. No canvas changes were applied; please retry.",
+    "The AI provider did not return a valid cloud topology. No canvas changes were applied; please retry.",
   );
 }

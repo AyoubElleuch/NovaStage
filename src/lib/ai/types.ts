@@ -1,7 +1,7 @@
 /**
  * AI Canvas Workflow Types & Data Contracts
  * Defines context payloads, intent classifications, prompt decompositions, and structured graph results.
- * Supports workflow and AWS architecture generation.
+ * Supports workflow and cloud architecture generation.
  */
 
 import type { AWSServiceCategory, EdgeType } from "@/lib/canvas/types";
@@ -10,7 +10,12 @@ export type { AWSServiceCategory, EdgeType };
 export type AIWorkflowIntent = "create_pipeline" | "update_pipeline" | "create_parallel";
 
 /** Generation mode selector for the AI pipeline */
-export const AI_GENERATION_MODES = ["workflow", "aws_architecture"] as const;
+export const MCP_GENERATION_MODES = ["workflow", "aws_architecture"] as const;
+export const isMCPGenerationMode = (
+  value: unknown,
+): value is (typeof MCP_GENERATION_MODES)[number] =>
+  MCP_GENERATION_MODES.some((mode) => mode === value);
+export const AI_GENERATION_MODES = [...MCP_GENERATION_MODES, "gcp_architecture"] as const;
 export type AIGenerationMode = (typeof AI_GENERATION_MODES)[number];
 export const isAIGenerationMode = (value: unknown): value is AIGenerationMode =>
   typeof value === "string" && (AI_GENERATION_MODES as readonly string[]).includes(value);
@@ -37,6 +42,7 @@ export interface CanvasContextMilestone {
 }
 
 export interface CanvasContextEdge {
+  label?: string | null;
   id?: string;
   sourceId: string;
   targetId: string;
@@ -131,6 +137,7 @@ export interface AIProcessedMilestone {
 }
 
 export interface AIProcessedEdge {
+  label?: string;
   /** Source milestone ID (either existing UUID or new tempId) */
   fromId: string;
   /** Target milestone ID (either existing UUID or new tempId) */
@@ -138,20 +145,20 @@ export interface AIProcessedEdge {
 }
 
 // =========================================================================
-// AWS Architecture Generation Types
+// Cloud Architecture Generation Types
 // =========================================================================
 
-/** AI-generated AWS service node */
+/** AI-generated cloud service node */
 export interface AIProcessedServiceNode {
   /** Existing canvas UUID when updating a service in place. */
   id?: string;
   tempId: string;
-  /** AWS service key from the service registry (e.g. "ec2", "rds", "lambda") */
+  /** Cloud service key from the service registry (e.g. "ec2", "rds", "lambda") */
   serviceId: string;
   /** Custom display name for this instance (e.g. "Web Server Fleet", "Primary Database") */
   name?: string;
   description?: string;
-  /** AWS region (e.g. "us-east-1") */
+  /** Cloud region (e.g. "us-east-1") */
   region?: string;
   /** Service-specific configuration key-value pairs */
   config?: Record<string, string>;
@@ -200,7 +207,7 @@ export interface AIWorkflowResult {
   /** Dependency edges connecting milestones */
   edges: AIProcessedEdge[];
 
-  /** AWS architecture mode output */
+  /** cloud architecture mode output */
   serviceNodes?: AIProcessedServiceNode[];
   /** VPC/subnet/region groupings */
   groups?: AIProcessedGroup[];
@@ -209,7 +216,7 @@ export interface AIWorkflowResult {
 
   /** Optional array of existing milestone IDs explicitly removed */
   deletedMilestoneIds?: string[];
-  /** Existing AWS node/group UUIDs explicitly removed during an update. */
+  /** Existing service node/group UUIDs explicitly removed during an update. */
   deletedServiceNodeIds?: string[];
   deletedGroupIds?: string[];
   /** Optional decomposition metadata */

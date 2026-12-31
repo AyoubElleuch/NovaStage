@@ -11,7 +11,10 @@ export function buildAIGraph(
   mode: AIGenerationMode,
 ) {
   const update = result.intent === "update_pipeline";
-  const types = mode === "workflow" ? ["milestone"] : ["aws_service", "group"];
+  const types =
+    mode === "workflow"
+      ? ["milestone"]
+      : [mode === "gcp_architecture" ? "gcp_service" : "aws_service", "group"];
   const byId = new Map(existing.map((node) => [node.id, node]));
   const aliases = new Map<string, string>();
   const resources = [

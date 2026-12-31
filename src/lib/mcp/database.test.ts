@@ -32,6 +32,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/027_atomic_canvas_layout.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/028_canvas_ai_previews.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/029_google_cloud_canvas.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/030_google_cloud_ai.sql", "utf8"));
 }, 30000);
 beforeEach(async () => {
   await db.exec(`truncate public.projects, auth.users, public.project_members, public.project_banned_members cascade;
@@ -317,6 +318,45 @@ it("keeps AI previews unapplied, rejects changed canvases, and accepts exactly o
   expect(await count("canvas_nodes")).toBe(2);
 });
 
+it("accepts Google Cloud previews and persists service metadata and flow labels", async () => {
+  await db.query("update public.projects set ai_generating_by=$1, ai_generating_at=now()", [user]);
+  const mode = "gcp_architecture";
+  const graph = buildAIGraph(
+    {
+      mode,
+      intent: "create_pipeline",
+      summary: "Events",
+      milestones: [],
+      edges: [],
+      serviceNodes: [
+        { tempId: "api", serviceId: "cloud-run" },
+        { tempId: "queue", serviceId: "pubsub" },
+      ],
+      groups: [
+        { tempId: "project", style: "custom", label: "Production", childTempIds: ["api", "queue"] },
+      ],
+      dataFlowEdges: [{ fromId: "api", toId: "queue", edgeType: "event", label: "Order created" }],
+    },
+    [],
+    mode,
+  );
+  const id = randomUUID();
+  await db.query(
+    "insert into public.canvas_ai_previews(id,project_id,user_id,mode,graph,baseline) values ($1,$2,$3,'gcp_architecture',$4::jsonb,public.canvas_content_fingerprint($2))",
+    [id, project, user, JSON.stringify(graph)],
+  );
+  await db.query("select public.accept_canvas_ai_preview($1,$2,$3)", [id, project, user]);
+  expect(
+    (
+      await db.query(
+        "select gcp_metadata->>'serviceId' as service from canvas_nodes where parent_group_id is not null order by service",
+      )
+    ).rows,
+  ).toEqual([{ service: "cloud-run" }, { service: "pubsub" }]);
+  expect((await db.query("select label from canvas_edges")).rows).toEqual([
+    { label: "Order created" },
+  ]);
+});
 it("stores Google Cloud metadata, fingerprints edits and keeps AI and MCP modes isolated", async () => {
   const id = randomUUID();
   const insert = (type: string, metadata: unknown) =>

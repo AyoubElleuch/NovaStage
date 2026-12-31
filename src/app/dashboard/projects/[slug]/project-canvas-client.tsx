@@ -1896,7 +1896,11 @@ export default function ProjectCanvasClient({
               text: describeOpsDone(changeOps),
               index: historyRef.current.index,
               label:
-                mode === "aws_architecture" ? "AWS architecture generated" : "Workflow generated",
+                mode === "gcp_architecture"
+                  ? "Google Cloud architecture generated"
+                  : mode === "aws_architecture"
+                    ? "AWS architecture generated"
+                    : "Workflow generated",
             });
           }
 
@@ -1963,9 +1967,11 @@ export default function ProjectCanvasClient({
         setAiChange({
           text: describeOpsDone(ops),
           index: historyRef.current.index,
-          label: aiPreview.nodes.some((node) => node.node_type === "aws_service")
-            ? "AWS architecture generated"
-            : "Workflow generated",
+          label: aiPreview.nodes.some((node) => node.node_type === "gcp_service")
+            ? "Google Cloud architecture generated"
+            : aiPreview.nodes.some((node) => node.node_type === "aws_service")
+              ? "AWS architecture generated"
+              : "Workflow generated",
         });
       setNodes(data.nodes);
       setEdges(data.edges);

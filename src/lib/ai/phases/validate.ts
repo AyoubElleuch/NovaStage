@@ -84,7 +84,10 @@ export function validateAndRepairWorkflow(workflow: AIWorkflowResult): {
     })),
     serviceNodes: (workflow.serviceNodes || []).map((s) => ({
       ...s,
-      serviceId: normalizeAWSServiceId(s.serviceId),
+      serviceId:
+        workflow.mode === "gcp_architecture"
+          ? s.serviceId.trim().toLowerCase()
+          : normalizeAWSServiceId(s.serviceId),
     })),
     edges: [...new Map(workflow.edges.map((e) => [e.fromId + ":" + e.toId, { ...e }])).values()],
     dataFlowEdges: [

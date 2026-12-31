@@ -121,6 +121,7 @@ export function architectureTopologyIssues(result: AIWorkflowResult): string[] {
   }
   const byGroup = new Map(groups.map((group) => [group.tempId, group]));
   for (const service of services) {
+    if (result.mode === "gcp_architecture") continue;
     const serviceId = normalizeAWSServiceId(service.serviceId);
     const seen = new Set<string>();
     let parent = parents.get(service.tempId);

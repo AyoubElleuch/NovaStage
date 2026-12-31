@@ -7,7 +7,7 @@ import {
 } from "./types";
 
 import { generateDeepWorkflow } from "./phases/generate";
-import { generateAWSArchitecture } from "./phases/generate-aws";
+import { generateCloudArchitecture } from "./phases/generate-cloud";
 import { validateAndRepairWorkflow } from "./phases/validate";
 import { assertSemanticGraph } from "./semantic-graph";
 
@@ -19,7 +19,8 @@ export async function executeAIPipeline(
   context?: CanvasAIContext,
   options?: { plan?: string; operation?: AIGenerationOperation },
 ): Promise<AIWorkflowResult> {
-  if (!isAIGenerationMode(mode)) throw new Error("Choose Workflow or AWS Architecture.");
+  if (!isAIGenerationMode(mode))
+    throw new Error("Choose Workflow, AWS Architecture or Google Cloud Architecture.");
   const cleanPrompt = prompt.trim();
   if (!cleanPrompt) {
     throw new Error("Prompt cannot be empty");
@@ -32,8 +33,9 @@ export async function executeAIPipeline(
   // One graph request, with a single correction pass for invalid drafts.
   let rawWorkflow: AIWorkflowResult;
   switch (mode) {
+    case "gcp_architecture":
     case "aws_architecture":
-      rawWorkflow = await generateAWSArchitecture(cleanPrompt, undefined, pipelineContext);
+      rawWorkflow = await generateCloudArchitecture(cleanPrompt, undefined, pipelineContext, mode);
       break;
     case "workflow":
     default:
