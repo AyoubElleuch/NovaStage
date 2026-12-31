@@ -9,6 +9,36 @@ vi.mock("./gemini", () => ({ callGemini: vi.fn() }));
 vi.mock("./phases/decompose", () => ({ decomposePrompt: async () => undefined }));
 
 describe("Cloud provider wire contract through orchestration", () => {
+  it("corrects a Google Cloud update that accidentally duplicates an existing service", async () => {
+    const draft = {
+      summary: "Update Cloud Run",
+      serviceNodes: [{ tempId: "copy", serviceId: "cloud-run" }],
+      groups: [],
+      dataFlowEdges: [],
+    };
+    vi.mocked(callGemini)
+      .mockReset()
+      .mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({
+        ...draft,
+        serviceNodes: [
+          {
+            tempId: "saved",
+            id: "saved",
+            serviceId: "cloud-run",
+            configEntries: [{ key: "maxInstances", value: "4" }],
+          },
+        ],
+      });
+    const result = await executeAIPipeline("Scale to four instances", "gcp_architecture", {
+      operation: "update",
+      existingMilestones: [],
+      existingEdges: [],
+      existingServiceNodes: [{ id: "saved", serviceId: "cloud-run", name: "API" }],
+    });
+    expect(result.serviceNodes?.[0]).toMatchObject({ id: "saved", config: { maxInstances: "4" } });
+    expect(callGemini).toHaveBeenCalledTimes(2);
+  });
   it.each([
     ["gcp_architecture", "cloud-run"],
     ["aws_architecture", "lambda"],

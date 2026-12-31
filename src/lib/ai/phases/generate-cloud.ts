@@ -2,8 +2,7 @@ import catalog from "@/lib/canvas/gcp-catalog.json";
 import aws from "@/lib/canvas/aws-catalog.json";
 import { EDGE_TYPES } from "@/lib/canvas/types";
 import { formatDecompositionContext } from "../prompts/decomposition-context";
-/**
- * Shared cloud architecture generation. */
+import { checkUpdateIds } from "../update-contract";
 
 import { CanvasAIContext, AIWorkflowResult, PromptDecomposition } from "../types";
 import { buildAWSGenerationSystemInstruction } from "../prompts/system-generate-aws";
@@ -127,52 +126,37 @@ export async function generateCloudArchitecture(
       ? "Return the complete desired cloud topology after the update. Preserve each retained resource's exact UUID in both id and tempId. Use new_* tempIds only for additions, and list explicit removals in deletedServiceNodeIds/deletedGroupIds."
       : "Create a distinct new architecture. Do not reuse IDs from existing canvas resources.");
 
-  let result = await callGemini<AIWorkflowResult>(userPromptText, CLOUD_SCHEMA, {
-    systemInstruction,
-    temperature: 0.2,
-  });
-  result = normalizeArchitectureResult(
-    result && {
-      ...result,
-      mode,
-      intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
-    },
-  );
-  let quality = evaluateArchitectureQuality(result, prompt, decomposition);
-  if (!quality.ok) {
-    result = await callGemini<AIWorkflowResult>(
-      `${userPromptText}\n\nThe previous draft was rejected for these reasons:\n- ${quality.issues.join("\n- ")}\nRegenerate the complete topology and correct every issue.`,
-      CLOUD_SCHEMA,
-      { systemInstruction, temperature: 0.15 },
-    );
-    result = normalizeArchitectureResult(
-      result && {
-        ...result,
-        mode,
-        intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
-      },
-    );
-    quality = evaluateArchitectureQuality(result, prompt, decomposition);
-  }
-
-  if (hasUsableArchitecture(result)) {
-    if (!quality.ok) {
-      console.warn(
-        "[AI Pipeline] Accepting a usable cloud topology after quality retry:",
-        quality.issues,
+  let feedback = "";
+  let usable: AIWorkflowResult | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const raw = await callGemini<AIWorkflowResult>(userPromptText + feedback, CLOUD_SCHEMA, {
+      systemInstruction,
+      temperature: 0.2,
+    });
+    try {
+      const result = normalizeArchitectureResult(
+        raw && {
+          ...raw,
+          mode,
+          intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
+        },
       );
+      const quality = evaluateArchitectureQuality(result, prompt, decomposition);
+      if (hasUsableArchitecture(result)) {
+        checkUpdateIds(result, context);
+        if (quality.ok) return { ...result, decomposition };
+        usable ??= result;
+      }
+      feedback = "\nCorrect the complete topology: " + quality.issues.join(". ");
+    } catch (error) {
+      feedback =
+        "\nCorrect the complete topology: " +
+        (error instanceof Error ? error.message : "Invalid resource fields.");
     }
-    return {
-      ...result,
-      intent: context?.operation === "update" ? "update_pipeline" : "create_pipeline",
-      mode,
-      milestones: [],
-      edges: [],
-      decomposition,
-    };
   }
-
+  if (usable) return { ...usable, decomposition };
   throw new Error(
-    "The AI provider did not return a valid cloud topology. No canvas changes were applied; please retry.",
+    "The AI provider did not return a valid cloud topology. No canvas changes were applied; please retry." +
+      feedback.slice(0, 300),
   );
 }

@@ -1,3 +1,4 @@
+import { checkUpdateIds } from "../update-contract";
 import { formatDecompositionContext } from "../prompts/decomposition-context";
 /**
  * Phase 2: Deep Workflow Generation
@@ -151,6 +152,7 @@ export async function generateDeepWorkflow(
         decomposition,
       };
       assertSemanticGraph(workflow, "workflow");
+      checkUpdateIds(workflow, context);
       if (
         attempt === 0 &&
         context?.operation !== "update" &&
