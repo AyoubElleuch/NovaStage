@@ -134,9 +134,8 @@ export function PrivacyPolicyModal({
               2. Artificial Intelligence &amp; Workflow Generation
             </h3>
             <p>
-              NovaStage includes an integrated Canvas AI Assistant that transforms natural language
-              descriptions and voice input into structured Directed Acyclic Graph (DAG) workflows
-              containing milestone boxes, checkpoint tasks, and dependency links.
+              The built-in assistant generates workflows, AWS diagrams and Google Cloud diagrams
+              from your prompt.
             </p>
             <ul className="list-inside list-disc space-y-1.5 pl-1 text-neutral-600 dark:text-neutral-300">
               <li>
@@ -157,30 +156,28 @@ export function PrivacyPolicyModal({
               </li>
               <li>
                 <strong className="font-medium text-neutral-800 dark:text-white">
-                  Zero Prompt Logging or Storage:
+                  Built-in AI requests
                 </strong>{" "}
-                When you submit a prompt to generate a workflow, the prompt text and schema
-                requirements are sent via secure TLS encryption directly to the Google Gemini API
-                solely to compute the milestone structure. NovaStage{" "}
-                <strong>
-                  does not log, archive, or retain your raw prompts or conversational interactions
-                </strong>{" "}
-                in our database or server logs.
+                NovaStage sends the prompt to Google Gemini. For updates, the request also includes
+                relevant canvas details such as task names, checkpoints, service configuration and
+                connections. Google may use Free tier inputs and outputs to improve its products.
+                Avoid submitting credentials, confidential data or personal information. See the{" "}
+                <a
+                  className="underline"
+                  href="https://aistudio.google.com/docs/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Gemini API terms
+                </a>
+                .
               </li>
               <li>
                 <strong className="font-medium text-neutral-800 dark:text-white">
-                  Canvas Artifact Storage:
+                  Diagram storage
                 </strong>{" "}
-                Only the structured project elements that you generate and place onto the canvas
-                (milestone nodes, checkpoints, and edge connections) are stored in our PostgreSQL
-                database, exactly like manually created nodes.
-              </li>
-              <li>
-                <strong className="font-medium text-neutral-800 dark:text-white">
-                  No AI Model Training:
-                </strong>{" "}
-                Neither NovaStage nor Google uses your private prompts or project canvas data to
-                train public foundation AI models.
+                NovaStage stores generated previews and summaries for review. Applying a preview
+                saves its changes to your project.
               </li>
             </ul>
           </section>
