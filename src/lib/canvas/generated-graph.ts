@@ -11,11 +11,69 @@ import { assertCanvasGeometry } from "./geometry-validation";
 import { getNodeDimensions } from "./coordinate-math";
 import { isAIGenerationMode } from "@/lib/ai/types";
 
+// Fold only a proven chain. Branches, groups and feedback loops keep their Dagre ranks.
+function foldChain(nodes: CanvasNode[], edges: CanvasEdge[], x: number, y: number) {
+  if (
+    nodes.length < 7 ||
+    edges.length !== nodes.length - 1 ||
+    nodes.some((n) => n.node_type === "group")
+  )
+    return;
+  const ordered = [...nodes].sort((a, b) => a.sort_order - b.sort_order);
+  if (
+    !ordered
+      .slice(1)
+      .every((node, i) =>
+        edges.some((e) => e.source_node_id === ordered[i].id && e.target_node_id === node.id),
+      )
+  )
+    return;
+  const columns = Math.ceil(Math.sqrt(nodes.length * 1.5));
+  const dx = Math.max(...nodes.map((n) => n.width)) + 160;
+  const dy = Math.max(...nodes.map((n) => n.height)) + 140;
+  ordered.forEach((node, i) => {
+    const row = Math.floor(i / columns),
+      col = i % columns;
+    node.position_x = x + (row % 2 ? columns - 1 - col : col) * dx;
+    node.position_y = y + row * dy;
+  });
+}
+
+// Each obstacle forbids an interval of horizontal or vertical translations.
+// Pick the shortest safe move, preserving all relative positions and containment.
+function clearObstacles(nodes: CanvasNode[], existing: CanvasNode[]) {
+  const horizontal: number[][] = [],
+    vertical: number[][] = [];
+  for (const other of existing) {
+    const size = getNodeDimensions(other);
+    for (const node of nodes) {
+      if (node.parent_group_id) continue;
+      const left = other.position_x - node.position_x - node.width - 72;
+      const right = other.position_x + size.width - node.position_x + 72;
+      const top = other.position_y - node.position_y - node.height - 72;
+      const bottom = other.position_y + size.height - node.position_y + 72;
+      if (top < 0 && bottom > 0) horizontal.push([left, right]);
+      if (left < 0 && right > 0) vertical.push([top, bottom]);
+    }
+  }
+  const firstGap = (intervals: number[][]) =>
+    intervals
+      .sort((a, b) => a[0] - b[0])
+      .reduce((offset, [lo, hi]) => (lo < offset ? Math.max(offset, hi) : offset), 0);
+  const dx = firstGap(horizontal),
+    dy = firstGap(vertical);
+  for (const node of nodes) {
+    if (dx <= dy) node.position_x += dx;
+    else node.position_y += dy;
+  }
+}
+
 /** Build the complete graph in memory before one transactional database write. */
 export function buildGeneratedGraph(
   input: AIWorkflowResult,
   existing: CanvasNode[],
   retained: CanvasNode[] = [],
+  options?: { compactChains?: boolean },
 ) {
   if (!isAIGenerationMode(input.mode))
     throw new Error("Choose Workflow, AWS Architecture or Google Cloud Architecture.");
@@ -154,6 +212,8 @@ export function buildGeneratedGraph(
     .forEach((node, index) => {
       node.sort_order = index;
     });
+  if (options?.compactChains) foldChain(arranged, edges, startX, startY);
+  if (retained.length) clearObstacles(arranged, existing);
   for (const edge of edges) {
     const handles = architectureHandles(
       byId.get(edge.source_node_id)!,
