@@ -33,6 +33,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/028_canvas_ai_previews.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/029_google_cloud_canvas.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/030_google_cloud_ai.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/031_adaptive_diagram_placement.sql", "utf8"));
 }, 30000);
 beforeEach(async () => {
   await db.exec(`truncate public.projects, auth.users, public.project_members, public.project_banned_members cascade;
@@ -82,6 +83,25 @@ it("commits built-in creation atomically and rejects mixed modes and foreign end
   bad.nodes[0].checkpoints = valid.nodes[0].checkpoints;
   await expect(applyAI(bad)).rejects.toThrow("without tasks");
   expect(await count("canvas_nodes")).toBe(2);
+});
+it("keeps an addition below a wide diagram at its reviewed coordinates", async () => {
+  await db.query("update public.projects set ai_generating_by=$1, ai_generating_at=now()", [user]);
+  const input = { ...sampleWorkflow(), intent: "create_pipeline" as const };
+  const first = buildAIGraph(input, [], "workflow");
+  await applyAI(first);
+  const second = buildAIGraph(input, first.nodes, "workflow");
+  expect(second.nodes[0].position_y).toBeGreaterThan(
+    first.nodes[0].position_y + first.nodes[0].height,
+  );
+  await applyAI(second);
+  for (const n of second.nodes)
+    expect(
+      (await db.query("select position_x,position_y from canvas_nodes where id=$1", [n.id]))
+        .rows[0],
+    ).toEqual({ position_x: n.position_x, position_y: n.position_y });
+  const collision = buildAIGraph(input, [], "workflow");
+  await expect(applyAI(collision)).rejects.toThrow("Canvas moved");
+  expect(await count("canvas_nodes")).toBe(4);
 });
 it("preserves claims and completed work on updates, and rolls back stale writes", async () => {
   await db.query("update public.projects set ai_generating_by=$1, ai_generating_at=now()", [user]);

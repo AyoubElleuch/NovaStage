@@ -84,7 +84,7 @@ Set the variables documented in `.env.example`, including the Supabase URL, anon
 
 For built-in generation, set `GEMINI_API_KEY` on the server. For free-only usage, keep the project on the [Google AI Studio Free tier](https://aistudio.google.com/docs/pricing) with billing disabled. Model availability alone cannot establish your project's billing tier. The client tries Gemini 4 Hydrogen first and falls back to Gemini 3.5 Flash-Lite on timeouts, retirement or server errors. Quota errors stop generation. Review the allowlist in `src/lib/ai/gemini.ts` when Google changes its free models.
 
-Apply the SQL files in `supabase/migrations/` in numerical order through **030**. Migrations 023–026 support MCP and atomic AI graph writes; 027 adds atomic layout batches and 028 adds private AI previews; 029 adds Google Cloud resource metadata and 030 enables Google Cloud preview saves. `supabase/schema.sql` is a reference, not a replacement for subsequent migrations. Tests run their own isolated database and must not be pointed at production.
+Apply the SQL files in `supabase/migrations/` in numerical order through **031**. Migrations 023–026 support MCP and atomic AI graph writes; 027 adds atomic layout batches and 028 adds private AI previews; 029 adds Google Cloud resource metadata and 030 enables Google Cloud preview saves. Migration 031 preserves adaptive diagram placement. Use Canvas Tools to fit one diagram or arrange existing diagrams together. `supabase/schema.sql` is a reference, not a replacement for subsequent migrations. Tests run their own isolated database and must not be pointed at production.
 
 ```sh
 npm run dev

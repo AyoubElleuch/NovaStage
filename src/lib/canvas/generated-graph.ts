@@ -1,6 +1,7 @@
 import type { CanvasNode, CanvasEdge } from "@/lib/canvas/types";
 import type { AIWorkflowResult } from "@/lib/ai/types";
 import { normalizeArchitectureTopology } from "@/lib/ai/architecture-topology";
+import { placeAddition } from "./diagram-layout";
 import { autoLayoutNodes } from "@/lib/canvas/auto-layout";
 import { createCloudServiceNodeData } from "./cloud-services";
 import { createAWSServiceNodeData } from "@/lib/canvas/aws-service-node";
@@ -213,6 +214,7 @@ export function buildGeneratedGraph(
       node.sort_order = index;
     });
   if (options?.compactChains) foldChain(arranged, edges, startX, startY);
+  if (options?.compactChains && !retained.length) placeAddition(arranged, existing);
   if (retained.length) clearObstacles(arranged, existing);
   for (const edge of edges) {
     const handles = architectureHandles(
