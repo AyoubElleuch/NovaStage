@@ -3,6 +3,54 @@ import type { CanvasNode, HandlePosition } from "./types";
 
 type Point = { x: number; y: number };
 
+type Rect = { left: number; right: number; top: number; bottom: number };
+export function createLabelPlacer(nodes: CanvasNode[]) {
+  const blocked: Rect[] = nodes.map((n) => {
+    const size = getNodeDimensions(n);
+    const group = n.node_type === "group";
+    return {
+      left: n.position_x,
+      right: n.position_x + size.width,
+      top: n.position_y - (group ? 36 : 0),
+      bottom: n.position_y + (group ? 36 : size.height),
+    };
+  });
+  return (points: Point[], label: string) => {
+    const width = Math.min(220, Math.max(60, Array.from(label).length * 7 + 34));
+    const segments = points
+      .slice(1)
+      .map((end, i) => {
+        const start = points[i];
+        return { start, end, length: Math.abs(end.x - start.x) + Math.abs(end.y - start.y) };
+      })
+      .sort((a, b) => b.length - a.length);
+    for (const { start, end, length } of segments) {
+      if (length < 24) continue;
+      for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const x = start.x + (end.x - start.x) * t;
+        const y = start.y + (end.y - start.y) * t;
+        for (const offset of [-36, 4]) {
+          const top = y + offset;
+          const rect = { left: x - width / 2, right: x + width / 2, top, bottom: top + 32 };
+          if (
+            blocked.some(
+              (r) =>
+                rect.left < r.right + 6 &&
+                rect.right > r.left - 6 &&
+                rect.top < r.bottom + 6 &&
+                rect.bottom > r.top - 6,
+            )
+          )
+            continue;
+          blocked.push(rect);
+          return { x: rect.left, y: top, width };
+        }
+      }
+    }
+    return null;
+  };
+}
+
 export function architectureHandles(
   source: Pick<CanvasNode, "position_x" | "position_y" | "width" | "height">,
   target: Pick<CanvasNode, "position_x" | "position_y" | "width" | "height">,
@@ -25,6 +73,7 @@ export function routeArchitectureEdge(
   sourceHandle: HandlePosition,
   targetHandle: HandlePosition,
   nodes: CanvasNode[],
+  lanes: Point[][] = [],
 ) {
   const start = getNodeHandlePosition(source, sourceHandle),
     end = getNodeHandlePosition(target, targetHandle);
@@ -93,18 +142,46 @@ export function routeArchitectureEdge(
     [a, { x: b.x, y: a.y }, b],
     [a, { x: a.x, y: b.y }, b],
   ];
+  // Separate parallel flows when a clear alternate channel is available.
+  if (lanes.length && a.x !== b.x && a.y !== b.y) {
+    for (const t of [0.3, 0.7]) {
+      const x = a.x + (b.x - a.x) * t,
+        y = a.y + (b.y - a.y) * t;
+      candidates.push([a, { x, y: a.y }, { x, y: b.y }, b], [a, { x: a.x, y }, { x: b.x, y }, b]);
+    }
+  }
+  function sharedLength(p: Point, q: Point) {
+    const horizontal = p.y === q.y;
+    const axis = horizontal ? "x" : "y",
+      fixed = horizontal ? "y" : "x";
+    let shared = 0;
+    for (const lane of lanes)
+      for (let i = 1; i < lane.length; i++) {
+        const u = lane[i - 1],
+          v = lane[i];
+        if (u[fixed] !== v[fixed] || Math.abs(u[fixed] - p[fixed]) >= 12) continue;
+        const high = Math.min(Math.max(p[axis], q[axis]), Math.max(u[axis], v[axis]));
+        const low = Math.max(Math.min(p[axis], q[axis]), Math.min(u[axis], v[axis]));
+        shared += Math.max(0, high - low);
+      }
+    return shared;
+  }
   const cost = (candidate: Point[]) =>
     candidate
       .slice(1)
       .reduce(
         (sum, point, i) =>
-          sum + Math.abs(point.x - candidate[i].x) + Math.abs(point.y - candidate[i].y),
+          sum +
+          sharedLength(candidate[i], point) * 2 +
+          Math.abs(point.x - candidate[i].x) +
+          Math.abs(point.y - candidate[i].y),
         0,
       ) +
     candidate.length * 24;
   const direct = candidates
     .filter((candidate) => candidate.slice(1).every((point, i) => clear(candidate[i], point)))
-    .sort((a, b) => cost(a) - cost(b))[0];
+    .map((path) => ({ path, cost: cost(path) }))
+    .sort((a, b) => a.cost - b.cost)[0]?.path;
   if (direct) return finish(direct);
   const xs = [...new Set([a.x, b.x, ...obstacles.flatMap((rect) => [rect.left, rect.right])])].sort(
     (x, y) => x - y,

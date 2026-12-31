@@ -5,7 +5,7 @@ import {
   zoomAroundCenter,
   getCanvasNodeAtPoint,
 } from "./workspace";
-import { routeArchitectureEdge } from "./architecture-routing";
+import { createLabelPlacer, routeArchitectureEdge } from "./architecture-routing";
 import { getNodeDimensions } from "./coordinate-math";
 import type { CanvasNode } from "./types";
 
@@ -135,4 +135,31 @@ it("aligns unequal card centers so facing ports form a straight connection", () 
     routeArchitectureEdge(a, aligned, "right", "left", [a, aligned, obstacle])?.points.length,
   ).toBeGreaterThan(2);
   expect(alignNodePosition(b, { x: 603, y: 499 }, [b], 1)).toMatchObject({ x: 608, y: 496 });
+});
+
+it("separates labels along shared paths and avoids card footprints", () => {
+  const place = createLabelPlacer([
+    { ...nodes[1], position_x: 360, position_y: 0, width: 180 },
+    { ...nodes[1], id: "below", position_x: 360, position_y: 200, width: 180 },
+  ]);
+  const path = [
+    { x: 0, y: 180 },
+    { x: 900, y: 180 },
+  ];
+  const first = place(path, "Analytics")!,
+    second = place(path, "Metrics")!;
+  for (const label of [first, second])
+    expect(label.x + label.width < 360 || label.x > 540).toBe(true);
+  expect(
+    first.x + first.width <= second.x ||
+      second.x + second.width <= first.x ||
+      Math.abs(first.y - second.y) >= 32,
+  ).toBe(true);
+});
+it("chooses an alternate channel for a second elbow connection", () => {
+  const a = { ...nodes[1], id: "a", position_x: 0, position_y: 0 },
+    b = { ...a, id: "b", position_x: 800, position_y: 400 };
+  const first = routeArchitectureEdge(a, b, "right", "left", [a, b])!;
+  const second = routeArchitectureEdge(a, b, "right", "left", [a, b], [first.points])!;
+  expect(second.path).not.toEqual(first.path);
 });

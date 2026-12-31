@@ -32,6 +32,7 @@ interface CanvasDockProps {
   onZoomOut: () => void;
   onResetZoom: () => void;
   onFitView: () => void;
+  diagramTools?: React.ReactNode;
   onAddNode: () => void;
   onAddGroup?: () => void;
   snapGrid: boolean;
@@ -60,6 +61,7 @@ export default function CanvasDock({
   onZoomOut,
   onResetZoom,
   onFitView,
+  diagramTools,
   onAddNode,
   onAddGroup,
   snapGrid,
@@ -173,6 +175,15 @@ export default function CanvasDock({
             </button>
           </div>
 
+          {diagramTools && (
+            <div
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest("button")) setIsQuickToolsOpen(false);
+              }}
+            >
+              {diagramTools}
+            </div>
+          )}
           {/* Actions and view options */}
           <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
             {onAddGroup && (

@@ -1,8 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { sampleArchitecture, sampleWorkflow } from "../mcp/test-fixtures";
+import { arrangeDiagrams, diagramParts } from "./diagram-layout";
 import { buildAIGraph } from "./ai-graph";
 
 describe("built-in in-memory reconciliation", () => {
+  it("packs disconnected diagrams as units, keeping nested groups and internal offsets intact", () => {
+    const a = buildAIGraph(
+      { ...sampleArchitecture(), intent: "create_pipeline" },
+      [],
+      "aws_architecture",
+    );
+    const b = buildAIGraph({ ...sampleWorkflow(), intent: "create_pipeline" }, [], "workflow");
+    const nodes = [...a.nodes, ...b.nodes.map((n) => ({ ...n, position_x: n.position_x + 6000 }))];
+    const edges = [...a.edges, ...b.edges];
+    const parts = diagramParts(nodes, edges);
+    expect(parts).toHaveLength(2);
+    const result = arrangeDiagrams(parts);
+    expect(Math.max(...result.map((n) => n.position_x))).toBeLessThan(6000);
+    for (const part of parts) {
+      const offsets = part.nodes.map((n) => {
+        const moved = result.find((m) => m.id === n.id)!;
+        return [moved.position_x - n.position_x, moved.position_y - n.position_y].join(",");
+      });
+      expect(new Set(offsets).size).toBe(1);
+    }
+    expect(arrangeDiagrams(diagramParts(result, edges))).toEqual(result);
+  });
   it("wraps a long chain while preserving step order, edge names and a separate append area", () => {
     const milestones = Array.from({ length: 10 }, (_, i) => ({
       tempId: "m" + i,
@@ -21,8 +44,8 @@ describe("built-in in-memory reconciliation", () => {
     const second = buildAIGraph(input, graph.nodes, "workflow");
     expect(new Set(graph.nodes.map((n) => n.position_y)).size).toBeGreaterThan(1);
     expect(graph.edges.map((e) => e.label)).toEqual(input.edges.map((e) => e.label));
-    expect(Math.min(...second.nodes.map((n) => n.position_x))).toBeGreaterThan(
-      Math.max(...graph.nodes.map((n) => n.position_x + n.width)),
+    expect(Math.min(...second.nodes.map((n) => n.position_y))).toBeGreaterThan(
+      Math.max(...graph.nodes.map((n) => n.position_y + n.height)),
     );
     expect(graph.nodes.map((n) => n.sort_order)).toEqual(milestones.map((_, i) => i));
   });
@@ -84,7 +107,7 @@ describe("built-in in-memory reconciliation", () => {
     ).toBe(true);
     expect(existing).toEqual(before);
   });
-  it("appends AWS beside tasks and rejects another mode's updates or deletions", () => {
+  it("places AWS below a wide workflow and rejects another mode's updates or deletions", () => {
     const tasks = buildAIGraph(
       { ...sampleWorkflow(), intent: "create_pipeline" },
       [],
@@ -95,8 +118,8 @@ describe("built-in in-memory reconciliation", () => {
       tasks,
       "aws_architecture",
     );
-    expect(Math.min(...architecture.nodes.map((n) => n.position_x))).toBeGreaterThan(
-      Math.max(...tasks.map((n) => n.position_x + n.width)),
+    expect(Math.min(...architecture.nodes.map((n) => n.position_y))).toBeGreaterThan(
+      Math.max(...tasks.map((n) => n.position_y + n.height)),
     );
     expect(() =>
       buildAIGraph(
