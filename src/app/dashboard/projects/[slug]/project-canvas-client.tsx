@@ -1,4 +1,5 @@
 "use client";
+import { arrangeDiagrams, diagramParts } from "@/lib/canvas/diagram-layout";
 import {
   CLOUD_PROVIDER_LABELS,
   createCloudServiceNodeData,
@@ -1980,7 +1981,9 @@ export default function ProjectCanvasClient({
       );
       confirmedCanvasRef.current = { nodes: data.nodes, edges: data.edges };
       broadcastEvent("canvas:resync", { userId: currentUser.id });
-      setViewport(fitCanvasNodes(data.nodes, getCanvasArea()));
+      const appliedIds = new Set(aiPreview.nodes.map((n) => n.id));
+      const applied = (data.nodes as CanvasNode[]).filter((n) => appliedIds.has(n.id));
+      setViewport(fitCanvasNodes(applied.length ? applied : data.nodes, getCanvasArea()));
       notify({
         title: "AI changes applied",
         message: aiPreview.summary || "Your reviewed diagram has been saved.",
@@ -2682,6 +2685,33 @@ export default function ProjectCanvasClient({
     trackSave,
     reportSaveFailure,
   ]);
+
+  const diagrams = useMemo(() => diagramParts(nodes, edges), [nodes, edges]);
+  const arrangeCanvas = async () => {
+    const arranged = arrangeDiagrams(diagrams);
+    const positions = new Map(arranged.map((n) => [n.id, n]));
+    const next = nodes.map((n) => positions.get(n.id)!);
+    const moved = next.filter(
+      (n, i) => n.position_x !== nodes[i].position_x || n.position_y !== nodes[i].position_y,
+    );
+    setFollowingUserId(null);
+    setViewport(fitCanvasNodes(next, getCanvasArea()));
+    if (!moved.length) return;
+    pushHistorySnapshot(next, edges);
+    setNodes(next);
+    if (localMode) return;
+    try {
+      await trackSave(() =>
+        saveRequest("canvas", {
+          action: "apply_layout",
+          nodes: moved.map(({ id, position_x, position_y }) => ({ id, position_x, position_y })),
+        }),
+      );
+      broadcastEvent("canvas:resync", { userId: currentUser.id });
+    } catch (error) {
+      await reportSaveFailure("Layout not saved", error);
+    }
+  };
 
   // Marquee Selection Handlers
   const handleMarqueeStart = (worldPos: { x: number; y: number }) => {
@@ -3761,6 +3791,51 @@ export default function ProjectCanvasClient({
               onZoomOut={() => handleZoom(viewport.zoom / 1.2)}
               onResetZoom={() => handleZoom(1)}
               onFitView={() => handleFitView()}
+              diagramTools={
+                diagrams.length > 1 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-200">
+                        Fit to diagram
+                      </span>
+                      {diagrams.length <= 100 && (isOwner || localMode) && (
+                        <button
+                          type="button"
+                          onClick={arrangeCanvas}
+                          disabled={
+                            isAIGenerating ||
+                            saveState.pending > 0 ||
+                            !!saveState.diverged ||
+                            nodes.some((n) => n.claimed_by && n.claimed_by !== currentUser.id)
+                          }
+                          className="rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-700"
+                        >
+                          Arrange diagrams
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-36 overflow-auto rounded-xl border border-neutral-200 dark:border-[#283548]">
+                      {diagrams.map((part) => (
+                        <button
+                          key={part.nodes[0].id}
+                          type="button"
+                          title={part.title}
+                          onClick={() => {
+                            setFollowingUserId(null);
+                            setViewport(fitCanvasNodes(part.nodes, getCanvasArea()));
+                          }}
+                          className="flex w-full items-center justify-between gap-3 px-3 text-left text-xs text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-[#283548]"
+                        >
+                          <span className="truncate">{part.title}</span>
+                          <span className="shrink-0 text-neutral-500 dark:text-neutral-400">
+                            {part.nodes.length} cards
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              }
               onAddNode={() => handleAddNode()}
               snapGrid={snapGrid}
               onToggleSnapGrid={() => setSnapGrid((v) => !v)}
