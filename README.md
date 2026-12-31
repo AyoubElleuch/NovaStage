@@ -1,12 +1,18 @@
-# NovaStage
+<p align="center">
+  <img src="public/images/icon.svg" width="88" height="88" alt="NovaStage">
+</p>
 
-Real-time collaborative canvas for engineering roadmaps and AWS architecture diagrams.
+<p align="center"><strong>Plan releases and map cloud systems together on one canvas.</strong></p>
 
-[![CI Pipeline](https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml/badge.svg)](https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Beta-v1.2.1-10b981)](#beta-v121)
-[![Next.js](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)](https://www.typescriptlang.org/)
-[![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase)](https://supabase.com/)
+<p align="center">
+  <a href="https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml"><img alt="CI Pipeline" src="https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="#beta-v130-in-development"><img alt="Release" src="https://img.shields.io/badge/Beta-v1.3.0-10b981"></a>
+  <a href="https://nextjs.org/"><img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.5-black?logo=next.js"></a>
+  <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-blue?logo=typescript"></a>
+  <a href="https://supabase.com/"><img alt="Supabase" src="https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase"></a>
+</p>
+
+<p align="center"><a href="#local-development">Local setup</a> · <a href="#architecture">Architecture</a> · <a href="docs/canvas-mcp.md">Connect your AI</a></p>
 
 ## Overview
 
@@ -15,22 +21,22 @@ NovaStage gives engineering teams a shared workspace for delivery planning and c
 ### Capabilities
 
 - **Collaborative canvas:** Pan, zoom, search, drag cards, inspect details and follow collaborators. PostgreSQL stores project state; Supabase realtime broadcasts interaction and editing events.
-- **Google Cloud canvas:** 62 services with official SVG icons, provider search, editable regions and configuration, claims, typed connections (including AWS links), undo/redo, shared viewing and Mermaid export. Google Cloud is manually authored; AI and MCP generation remain workflow/AWS only.
+- **Google Cloud canvas:** 62 services with official SVG icons, provider search, editable regions and configuration, claims, typed connections (including AWS links), undo/redo, shared viewing and Mermaid export. Build diagrams manually or with the built-in assistant.
 - **Delivery workflows:** Milestones, checkpoint progress, dependency validation, parallel tracks, merge points and a Release Pulse view of blocked work and readiness.
 - **AWS architectures:** Search a catalog of 300+ service symbols, inspect configuration, and organize resources inside region, VPC, availability-zone and subnet boundaries.
-- **Built-in generation:** A server-side Gemini pipeline decomposes requirements, generates structured content and validates it before layout. Invalid output gets a bounded correction attempt rather than invented tasks or dependencies.
-- **Bring your own assistant:** Open Codex or Claude with a prepared request and temporary canvas access. Review the draft and its diagram preview before appending it. Persistent MCP connections are available under Advanced. See [MCP setup](docs/canvas-mcp.md).
-- **Consistent layout:** Both generation paths share deterministic placement, content-aware card dimensions, nested group sizing, geometry checks and obstacle-aware connection routing. Workflow generation and AWS Architecture generation remain separate.
+- **Built-in generation:** Choose Workflow, AWS Architecture, or Google Cloud Architecture. Select **Add new** for a separate diagram or **Update existing** to revise one. Review the proposed changes before saving. Gemini generates a structured graph, and the server validates it before layout.
+- **Bring your own assistant:** Open Codex or Claude with a prepared request and temporary canvas access. Review the draft and its diagram preview before appending it. MCP supports workflows and AWS diagrams. Persistent MCP connections are available under Advanced. See [MCP setup](docs/canvas-mcp.md).
+- **Consistent layout:** Both generation paths share deterministic placement, content-aware card dimensions, nested group sizing, geometry checks and obstacle-aware connection routing. Long built-in chains wrap across rows.
 - **View-only sharing:** Project owners can enable or revoke a public canvas link. Visitors can navigate and inspect shared content without editing or viewing project membership.
 - **Access controls:** Project membership, roles, row-level security, editing leases and generation locks govern protected actions.
 
-## Beta v1.2.1
+## Beta v1.3.0 (in development)
 
-This release adds editable Google Cloud services alongside AWS and keeps the canvas toolbar centered when resource details open. Focus selection sits below Find, and the radar stays clear of the toolbar.
+This branch adds Google Cloud generation, named connections and a shared update control. Voice dictation appends to the prompt. Browser support and microphone permissions determine availability.
 
 See the [v1.2.1 release notes](docs/releases/v1.2.1-pr.md), [v1.2.0 release notes](docs/releases/v1.2.0-pr.md), [technical report and before/after screenshots](docs/canvas-generation-rebuild.md), and [layout contract and limitations](docs/aws-architecture-layout.md).
 
-Apply migrations through `029_google_cloud_canvas.sql` before deploying this release. No existing saved canvas is automatically rearranged.
+Apply migrations through `030_google_cloud_ai.sql` before deploying this release. No existing saved canvas is automatically rearranged.
 
 ## Architecture
 
@@ -38,15 +44,15 @@ The Next.js App Router serves authenticated project APIs and the React canvas. B
 
 Built-in previews use `accept_canvas_ai_preview` and the transactional `apply_canvas_ai_graph` RPC. Group dragging and multi-card moves use `apply_canvas_layout`; content edits compare node versions. MCP acceptance uses `apply_canvas_mcp_draft`, which commits the diagram and acceptance status together and rejects duplicate acceptance. Ownership, membership, claims and generation guards are checked at protected boundaries.
 
-| Area                     | Implementation                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------ |
-| Framework                | Next.js 16.5, React 19, TypeScript                                             |
-| UI                       | Tailwind CSS 4, Lucide icons, HTML cards and SVG connections                   |
-| Data and collaboration   | Supabase PostgreSQL, row-level security, realtime broadcasts                   |
-| Leases and rate limiting | Upstash Redis with database-backed fallbacks where supported                   |
-| Diagram semantics        | Shared validation, canonical AWS catalog IDs, strict mode separation           |
-| Geometry                 | Dagre ranking, recursive containment, shared card sizing and orthogonal routes |
-| Verification             | Vitest, Testing Library, Playwright, embedded PostgreSQL                       |
+| Area                     | Implementation                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| Framework                | Next.js 16.5, React 19, TypeScript                                                    |
+| UI                       | Tailwind CSS 4, Lucide icons, HTML cards and SVG connections                          |
+| Data and collaboration   | Supabase PostgreSQL, row-level security, realtime broadcasts                          |
+| Leases and rate limiting | Upstash Redis with database-backed fallbacks where supported                          |
+| Diagram semantics        | Shared validation, canonical AWS and Google Cloud catalog IDs, strict mode separation |
+| Geometry                 | Dagre ranking, recursive containment, shared card sizing and orthogonal routes        |
+| Verification             | Vitest, Testing Library, Playwright, embedded PostgreSQL                              |
 
 ### Important boundaries
 
@@ -73,7 +79,9 @@ cp .env.example .env.local
 
 Set the variables documented in `.env.example`, including the Supabase URL, anonymous key, server-only service-role key and application URL. Keep service-role, provider and Redis credentials server-side. Configure optional services only when needed.
 
-Apply the SQL files in `supabase/migrations/` in numerical order through **029**. Migrations 023–026 support MCP and atomic AI graph writes; 027 adds atomic layout batches and 028 adds private AI previews; 029 adds Google Cloud resource metadata. `supabase/schema.sql` is a reference, not a replacement for subsequent migrations. Tests run their own isolated database and must not be pointed at production.
+For built-in generation, set `GEMINI_API_KEY` on the server. For free-only usage, keep the project on the [Google AI Studio Free tier](https://aistudio.google.com/docs/pricing) with billing disabled. Model availability alone cannot establish your project's billing tier. The client tries Gemini 4 Hydrogen first and falls back to Gemini 3.5 Flash-Lite on timeouts, retirement or server errors. Quota errors stop generation. Review the allowlist in `src/lib/ai/gemini.ts` when Google changes its free models.
+
+Apply the SQL files in `supabase/migrations/` in numerical order through **030**. Migrations 023–026 support MCP and atomic AI graph writes; 027 adds atomic layout batches and 028 adds private AI previews; 029 adds Google Cloud resource metadata and 030 enables Google Cloud preview saves. `supabase/schema.sql` is a reference, not a replacement for subsequent migrations. Tests run their own isolated database and must not be pointed at production.
 
 ```sh
 npm run dev
