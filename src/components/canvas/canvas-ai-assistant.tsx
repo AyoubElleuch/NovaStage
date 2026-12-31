@@ -784,7 +784,7 @@ export default function CanvasAIAssistant({
                   </section>
                   {/* AI Transparency & Privacy Note */}
                   <div className="flex items-center justify-between px-1 text-[11px] text-neutral-400 dark:text-neutral-500">
-                    <span>Google Gemini AI &bull; Prompts are not stored</span>
+                    <span>Gemini Free tier &bull; Avoid sensitive data</span>
                     <PrivacyPolicyTrigger className="cursor-pointer text-[11px] text-neutral-400 dark:text-neutral-500 underline decoration-neutral-300 dark:decoration-neutral-600 underline-offset-2 transition-colors hover:text-neutral-700 dark:hover:text-neutral-300">
                       AI Privacy
                     </PrivacyPolicyTrigger>
