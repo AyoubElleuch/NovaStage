@@ -14,6 +14,9 @@ export function normalizeArchitectureResult(
   if (!result) return null;
   const normalized: AIWorkflowResult = {
     ...result,
+    // Architecture wire schema omits workflow-only arrays.
+    milestones: result.milestones ?? [],
+    edges: result.edges ?? [],
     serviceNodes: (result.serviceNodes || []).map((service) => {
       const entries = Array.isArray(service.configEntries)
         ? service.configEntries.filter((entry) => entry?.key?.trim())

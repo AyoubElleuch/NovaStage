@@ -160,7 +160,7 @@ export function describeAIFailure(
       return {
         title: "The AI couldn't produce a valid diagram",
         message:
-          "Try a smaller scope or rephrase the request. Your prompt is kept and your canvas is unchanged.",
+          error.message || "Try a smaller scope or rephrase the request. Your prompt is kept.",
         actions: ["retry"],
         note: error.refunded ? "This request wasn't counted against your limit." : undefined,
       };
