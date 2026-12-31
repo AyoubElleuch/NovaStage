@@ -78,11 +78,18 @@ try {
       await prompt.fill("Build");
       const voice = assistant(page).getByRole("button", { name: "Voice", exact: true });
       await voice.click();
-      await page.evaluate(() => {
-        for (const transcript of ["an", "an API"])
-          window.recognition.onresult({ results: [[{ transcript }]] });
-        window.recognition.onend();
-      });
+      for (const transcript of ["an", "an API"]) {
+        await page.evaluate((text) => {
+          window.recognition.onresult({ results: [[{ transcript: text }]] });
+        }, transcript);
+        // Speech callbacks schedule a React render after evaluate returns.
+        await until(
+          async () => (await prompt.inputValue()) === `Build ${transcript}`,
+          "dictation rendered",
+        );
+      }
+      await page.evaluate(() => window.recognition.onend());
+      await voice.waitFor();
       assert.equal(await prompt.inputValue(), "Build an API");
       await voice.click();
       await page.evaluate(() => window.recognition.onerror({ error: "not-allowed" }));

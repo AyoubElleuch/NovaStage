@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="public/images/icon.svg" width="88" height="88" alt="NovaStage">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="public/images/logo.svg" width="240" alt="NovaStage">
+  </picture>
 </p>
 
 <p align="center"><strong>Plan releases and map cloud systems together on one canvas.</strong></p>
