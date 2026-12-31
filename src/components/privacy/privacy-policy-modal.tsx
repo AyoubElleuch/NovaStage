@@ -151,9 +151,9 @@ export function PrivacyPolicyModal({
                 <strong className="font-medium text-neutral-800 dark:text-white">
                   Voice Dictation (Web Speech API):
                 </strong>{" "}
-                When voice dictation is used, speech-to-text conversion is handled locally via your
-                browser&apos;s native Web Speech API. NovaStage never records, stores, or transmits
-                your microphone audio streams to our backend servers.
+                Your browser handles dictation on your device or through its speech service.
+                NovaStage receives the text you submit and does not upload microphone audio to our
+                servers.
               </li>
               <li>
                 <strong className="font-medium text-neutral-800 dark:text-white">

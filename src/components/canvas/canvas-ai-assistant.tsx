@@ -48,18 +48,18 @@ interface CanvasAIAssistantProps {
 }
 
 const getThinkingStages = (mode: AIGenerationMode) => {
-  if (mode === "aws_architecture") {
+  if (mode !== "workflow") {
     return [
       {
         buttonLabel: "Analyzing…",
-        title: "Phase 1: Analyzing AWS requirements...",
-        detail: "Evaluating AWS services, data flow, and networking constraints...",
+        title: "Phase 1: Analyzing cloud requirements...",
+        detail: "Evaluating cloud services, data flow, and networking constraints...",
         pct: "25%",
       },
       {
         buttonLabel: "Generating…",
         title: "Phase 2: Generating service topology...",
-        detail: "Synthesizing AWS resources and IAM roles...",
+        detail: "Synthesizing cloud resources and IAM roles...",
         pct: "55%",
       },
       {
@@ -71,7 +71,7 @@ const getThinkingStages = (mode: AIGenerationMode) => {
       {
         buttonLabel: "Laying out…",
         title: "Phase 4: Laying out infrastructure...",
-        detail: "Auto-arranging AWS components and connecting edges...",
+        detail: "Auto-arranging cloud components and connecting edges...",
         pct: "95%",
       },
     ];
@@ -111,6 +111,7 @@ const getThinkingStages = (mode: AIGenerationMode) => {
 
 // Extend window for Web Speech API types
 interface SpeechRecognitionInstance {
+  processLocally?: boolean;
   continuous: boolean;
   interimResults: boolean;
   lang: string;
@@ -136,7 +137,24 @@ interface SpeechRecognitionErrorEvent {
   error: string;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+type LocalOptions = { langs: string[]; processLocally: true };
+type SpeechRecognitionConstructor = {
+  new (): SpeechRecognitionInstance;
+  available?: (options: LocalOptions) => Promise<string>;
+  install?: (options: LocalOptions) => Promise<boolean>;
+};
+const voiceErrors: Record<string, string> = {
+  "not-allowed":
+    "Allow microphone access for this site in your browser and system settings, then retry.",
+  "service-not-allowed":
+    "Voice recognition is blocked here. Try your keyboard’s dictation feature.",
+  "audio-capture":
+    "No microphone is available. Check the input device and close other recording apps.",
+  network:
+    "The browser’s speech service is offline. Check your connection or use keyboard dictation.",
+  "no-speech": "No speech detected. Check the microphone and try again.",
+  "language-not-supported": "Your browser cannot recognize this language. Try keyboard dictation.",
+};
 
 declare global {
   interface Window {
@@ -176,6 +194,7 @@ export default function CanvasAIAssistant({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const preparingVoice = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const speechSupported = useSyncExternalStore(
@@ -189,13 +208,25 @@ export default function CanvasAIAssistant({
   const stopListening = useCallback(() => {
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        if (preparingVoice.current) recognitionRef.current = null;
+        else recognitionRef.current.stop();
       } catch {
         // Ignore stop errors
       }
     }
     setIsListening(false);
   }, []);
+
+  const [localPack, setLocalPack] = useState(false);
+  useEffect(() => {
+    if (!isOpen || provider !== "builtin") return;
+    return () => {
+      const current = recognitionRef.current;
+      recognitionRef.current = null;
+      current?.abort();
+      setIsListening(false);
+    };
+  }, [isOpen, provider]);
 
   // Handle Escape key
   useEffect(() => {
@@ -311,48 +342,69 @@ export default function CanvasAIAssistant({
   }, [isThinking, mode]);
 
   // Speech Recognition Control
-  const startListening = () => {
+  const startListening = async () => {
     setSpeechError(null);
     setFailure(null);
-    const SpeechRecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    if (!SpeechRecognitionClass) {
-      setSpeechError("Speech recognition is not supported in this browser.");
-      return;
-    }
-
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!window.isSecureContext)
+      return setSpeechError("Open NovaStage over HTTPS or localhost to use your microphone.");
+    if (!Speech)
+      return setSpeechError(
+        "Voice recognition is unavailable here. Try Chrome or your keyboard’s dictation feature.",
+      );
+    const prefix = prompt.trimEnd();
     try {
-      const recognition = new SpeechRecognitionClass();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = "en-US";
-
-      recognition.onresult = (event: SpeechRecognitionEvent) => {
-        let currentTranscript = "";
-        for (let i = 0; i < event.results.length; i++) {
-          currentTranscript += event.results[i][0].transcript;
-        }
-        if (currentTranscript.trim()) {
-          setPrompt(currentTranscript);
-        }
-      };
-
-      recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        if (event.error !== "no-speech") {
-          setSpeechError(`Voice error: ${event.error}`);
-        }
-        setIsListening(false);
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
+      const recognition = new Speech();
       recognitionRef.current = recognition;
-      recognition.start();
+      preparingVoice.current = true;
       setIsListening(true);
+      const active = () => recognitionRef.current === recognition;
+      recognition.lang = navigator.language || "en-US";
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      const config: LocalOptions = { langs: [recognition.lang], processLocally: true };
+      let downloadable = false;
+      recognition.onresult = (event) => {
+        if (!active()) return;
+        const parts = Array.from(event.results, (result) => result[0].transcript.trim()).filter(
+          Boolean,
+        );
+        if (parts.length) setPrompt([prefix, ...parts].filter(Boolean).join(" "));
+      };
+      recognition.onerror = (event) => {
+        if (!active()) return;
+        if (event.error !== "aborted")
+          setSpeechError(
+            voiceErrors[event.error] || "Voice recognition stopped. Please try again.",
+          );
+        setLocalPack(downloadable && ["network", "service-not-allowed"].includes(event.error));
+        recognitionRef.current = null;
+        setIsListening(false);
+      };
+      recognition.onend = () => {
+        if (active()) {
+          recognitionRef.current = null;
+          setIsListening(false);
+        }
+      };
+      if (Speech.available && "processLocally" in recognition) {
+        const status = await Speech.available(config).catch(() => "unavailable");
+        if (!active()) return;
+        downloadable = status === "downloadable" && !!Speech.install;
+        if (localPack && downloadable) {
+          setLocalPack(false);
+          if (!(await Speech.install!(config))) throw new Error("Language pack unavailable");
+          if (!active()) return;
+          recognition.processLocally = true;
+        } else recognition.processLocally = status === "available";
+      }
+      preparingVoice.current = false;
+      recognition.start();
     } catch {
-      setSpeechError("Unable to access microphone. Please check permissions.");
+      recognitionRef.current = null;
+      setSpeechError(
+        "Voice could not start. Check browser microphone access and language settings.",
+      );
       setIsListening(false);
     }
   };
@@ -371,6 +423,7 @@ export default function CanvasAIAssistant({
     if (!trimmed || isThinking || requestsRemaining <= 0) return;
 
     if (isListening) stopListening();
+    recognitionRef.current = null;
     setFailure(null);
     setIsThinking(true);
     setThinkingStep(0);
@@ -395,7 +448,6 @@ export default function CanvasAIAssistant({
   const isQuotaDepleted = requestsRemaining <= 0;
   const preview = previewGeneration({
     mode,
-    prompt,
     nodes: existingNodes,
     chosenOperation: operationChoice,
   });
@@ -497,7 +549,7 @@ export default function CanvasAIAssistant({
                       ? "Sign in to generate workflows and cloud diagrams."
                       : provider === "external"
                         ? "Open your AI with a prepared request."
-                        : "Describe what to create or change."}
+                        : null}
                   </p>
                 </div>
 
@@ -522,7 +574,7 @@ export default function CanvasAIAssistant({
                         Unlock AI diagram generation for free
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
-                        Sign in to get 10 free AI workflow and AWS architecture requests, connect
+                        Sign in to get 10 free AI workflow and cloud architecture requests, connect
                         Claude or Codex via MCP, and sync your local browser canvas to the cloud.
                       </p>
                     </div>
@@ -572,13 +624,7 @@ export default function CanvasAIAssistant({
                       ))}
                     </div>
                   )}
-                  {projectId && projectSlug && (
-                    <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
-                      {provider === "builtin"
-                        ? "Built-in AI prepares a preview. Review and apply it before your canvas changes."
-                        : "Your AI (Codex or Claude) prepares a draft that you review before anything is added."}
-                    </p>
-                  )}
+
                   {provider === "external" && projectId && projectSlug && (
                     <CanvasMcpAssistant
                       projectId={projectId}
@@ -592,6 +638,7 @@ export default function CanvasAIAssistant({
               {!isGuest && provider === "builtin" && (
                 <form onSubmit={handleSubmit} className="mt-2.5 space-y-2">
                   <CanvasAIModeSelect
+                    builtIn
                     id="builtin-ai-mode"
                     value={mode}
                     onChange={(next) => {
@@ -601,70 +648,12 @@ export default function CanvasAIAssistant({
                     disabled={isThinking || isQuotaDepleted}
                   />
 
-                  <section
-                    aria-label="What this will change"
-                    data-ai-preview
-                    className="rounded-lg border border-neutral-200 bg-neutral-50/80 p-2.5 text-[11px] leading-relaxed text-neutral-600 dark:border-[#283548] dark:bg-[#10151f] dark:text-neutral-300"
-                  >
-                    <p>
-                      <span className="font-semibold text-neutral-800 dark:text-neutral-100">
-                        {preview.modeLabel}:
-                      </span>{" "}
-                      {preview.builds} {preview.leavesAlone}
-                    </p>
-                    <p className="mt-1.5 font-semibold text-neutral-800 dark:text-neutral-100">
-                      {preview.headline}
-                    </p>
-                    {preview.details.map((line) => (
-                      <p key={line} className="mt-0.5">
-                        {line}
-                      </p>
-                    ))}
-                    {preview.canChooseOperation && (
-                      <div
-                        role="group"
-                        aria-label="Choose how to apply this"
-                        className="mt-2 grid grid-cols-2 gap-1 rounded-md bg-neutral-200/60 p-0.5 dark:bg-[#1e2634]"
-                      >
-                        {(
-                          [
-                            ["update", "Update existing"],
-                            ["create", "Add new"],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            aria-pressed={preview.operation === value}
-                            disabled={isThinking || isQuotaDepleted}
-                            onClick={() => setOperationChoice(value)}
-                            className={`min-h-9 rounded px-2 text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${preview.operation === value ? "bg-white text-neutral-900 shadow-sm dark:bg-[#283548] dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {preview.canChooseOperation && preview.inferred && (
-                      <p className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400">
-                        {preview.operation === "update"
-                          ? "Chosen because your canvas already has content. Pick Add new to keep it untouched."
-                          : "Chosen because your request asks for something new."}
-                      </p>
-                    )}
-                    {maxRequests < 999 && (
-                      <p className="mt-1.5 text-[10px] text-neutral-500 dark:text-neutral-400">
-                        Uses 1 of your {requestsRemaining} remaining requests. It&apos;s restored if
-                        generation fails.
-                      </p>
-                    )}
-                  </section>
-
                   <div className="rounded-xl border border-neutral-200 bg-white shadow-2xs transition-all focus-within:border-neutral-900 focus-within:ring-4 focus-within:ring-neutral-900/5 dark:border-[#283548] dark:bg-[#121721] dark:focus-within:border-emerald-500 dark:focus-within:ring-emerald-500/10">
                     <textarea
                       aria-label="AI prompt"
                       ref={textareaRef}
                       value={prompt}
+                      readOnly={isListening}
                       onChange={(e) => setPrompt(e.target.value)}
                       placeholder={
                         isQuotaDepleted
@@ -689,7 +678,8 @@ export default function CanvasAIAssistant({
                         <button
                           type="button"
                           onClick={handleToggleMic}
-                          disabled={!speechSupported || isThinking || isQuotaDepleted}
+                          aria-pressed={isListening}
+                          disabled={isThinking || isQuotaDepleted}
                           title={
                             !speechSupported
                               ? "Voice recognition not supported in browser"
@@ -711,7 +701,7 @@ export default function CanvasAIAssistant({
                           ) : (
                             <>
                               <Mic className="h-3.5 w-3.5" />
-                              <span>Voice</span>
+                              <span>{localPack ? "Install offline voice" : "Voice"}</span>
                             </>
                           )}
                         </button>
@@ -726,7 +716,7 @@ export default function CanvasAIAssistant({
 
                       {/* Submit / Clear Buttons */}
                       <div className="flex items-center gap-2">
-                        {prompt && !isQuotaDepleted && !isThinking && (
+                        {prompt && !isListening && !isQuotaDepleted && !isThinking && (
                           <button
                             type="button"
                             onClick={() => setPrompt("")}
@@ -762,6 +752,36 @@ export default function CanvasAIAssistant({
                     </div>
                   </div>
 
+                  <section aria-label="What this will change" data-ai-preview>
+                    {" "}
+                    <div
+                      role="group"
+                      aria-label="Choose how to apply this"
+                      className="mt-2 grid grid-cols-2 gap-1 rounded-md bg-neutral-200/60 p-0.5 dark:bg-[#1e2634]"
+                    >
+                      {(
+                        [
+                          ["update", "Update existing"],
+                          ["create", "Add new"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={preview.operation === value}
+                          disabled={
+                            isThinking ||
+                            isQuotaDepleted ||
+                            (value === "update" && !preview.canChooseOperation)
+                          }
+                          onClick={() => setOperationChoice(value)}
+                          className={`min-h-9 rounded px-2 text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${preview.operation === value ? "bg-white text-neutral-900 shadow-sm dark:bg-[#283548] dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
                   {/* AI Transparency & Privacy Note */}
                   <div className="flex items-center justify-between px-1 text-[11px] text-neutral-400 dark:text-neutral-500">
                     <span>Google Gemini AI &bull; Prompts are not stored</span>
@@ -823,7 +843,7 @@ export default function CanvasAIAssistant({
                   {speechError && (
                     <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 border border-amber-200/70 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
                       <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <span>{speechError}</span>
+                      <span role="alert">{speechError}</span>
                     </div>
                   )}
 

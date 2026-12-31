@@ -12,7 +12,7 @@ import { createSessions, openDockAction, until } from "./canvas-smoke/browser-he
 const output = resolve(root, ".tmp/ai-assistant");
 await mkdir(output, { recursive: true });
 const harness = await startHarness();
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL });
 const { openContext, openPage } = createSessions({ browser, harness });
 let passed = 0;
 const failures = [];
@@ -56,36 +56,61 @@ const alertWith = (page, text) => assistant(page).getByRole("alert").filter({ ha
 
 try {
   await check(
-    "an empty canvas says what each mode builds and promises nothing is changed",
+    "voice appends interim and final text, releases the mic and reports permission failures",
     async () => {
       const context = await openContext();
-      const page = await openPage(context, emptyModel());
+      await context.addInitScript(() => {
+        window.SpeechRecognition = class {
+          start() {
+            window.recognition = this;
+          }
+          stop() {
+            this.onend();
+          }
+          abort() {
+            window.voiceAborted = true;
+          }
+        };
+      });
+      const page = await openPage(context, seededModel());
       await openAssistant(page);
-      await preview(page).getByText("Adds a new workflow to your canvas").waitFor();
-      await preview(page)
-        .getByText(/Milestones with checkpoints and the dependencies between them/)
-        .waitFor();
-      await preview(page)
-        .getByText(/AWS services and groups are not added or changed/)
-        .waitFor();
-      await preview(page).getByText("Nothing on your canvas is changed.").waitFor();
-      assert.equal(
-        await preview(page).getByRole("group", { name: "Choose how to apply this" }).count(),
-        0,
-        "no choice when there is nothing to update",
-      );
-      await chooseMode(page, "AWS Architecture");
-      await preview(page).getByText("Adds a new architecture to your canvas").waitFor();
-      await preview(page)
-        .getByText(/Milestones and checkpoints are not added or changed/)
-        .waitFor();
-      await assistant(page)
-        .getByText(/prepares a preview. Review and apply/)
-        .waitFor();
-      await page.screenshot({ path: `${output}/preview-empty.png` });
+      const prompt = assistant(page).getByLabel("AI prompt");
+      await prompt.fill("Build");
+      const voice = assistant(page).getByRole("button", { name: "Voice", exact: true });
+      await voice.click();
+      await page.evaluate(() => {
+        for (const transcript of ["an", "an API"])
+          window.recognition.onresult({ results: [[{ transcript }]] });
+        window.recognition.onend();
+      });
+      assert.equal(await prompt.inputValue(), "Build an API");
+      await voice.click();
+      await page.evaluate(() => window.recognition.onerror({ error: "not-allowed" }));
+      await alertWith(page, "Allow microphone access").waitFor();
+      await voice.click();
+      await assistant(page).getByRole("button", { name: "Close AI Assistant" }).click();
+      await page.waitForFunction(() => window.voiceAborted);
       await context.close();
     },
   );
+  await check("all three modes offer Add new and disable updates on empty canvases", async () => {
+    const context = await openContext();
+    const page = await openPage(context, emptyModel());
+    await openAssistant(page);
+    for (const label of ["Workflow", "AWS Architecture", "Google Cloud Architecture"]) {
+      if (label !== "Workflow") await chooseMode(page, label);
+      assert.equal(
+        await preview(page).getByRole("button", { name: "Update existing" }).isDisabled(),
+        true,
+      );
+      assert.equal(
+        await preview(page).getByRole("button", { name: "Add new" }).getAttribute("aria-pressed"),
+        "true",
+      );
+    }
+    await page.screenshot({ path: `${output}/preview-empty.png` });
+    await context.close();
+  });
 
   await check(
     "existing work defaults to an update, can be switched to a separate diagram, and that choice is what is sent",
@@ -95,10 +120,6 @@ try {
       const page = await openPage(context, model);
       await openAssistant(page);
       await assistant(page).getByLabel("AI prompt").fill("add a testing phase");
-      await preview(page).getByText("Updates your existing workflow").waitFor();
-      await preview(page)
-        .getByText(/3 existing milestones/)
-        .waitFor();
       assert.equal(
         await preview(page)
           .getByRole("button", { name: "Update existing" })
@@ -106,16 +127,13 @@ try {
         "true",
       );
       await preview(page).getByRole("button", { name: "Add new" }).click();
-      await preview(page).getByText("Adds a separate new workflow").waitFor();
-      await preview(page)
-        .getByText(/3 existing milestones are left as they are/)
-        .waitFor();
       await page.screenshot({ path: `${output}/preview-existing.png` });
       // Switching mode counts the other kind of content and resets the choice.
       await chooseMode(page, "AWS Architecture");
-      await preview(page)
-        .getByText(/3 existing AWS resources/)
-        .waitFor();
+      assert.equal(
+        await preview(page).getByRole("button", { name: "Update existing" }).isEnabled(),
+        true,
+      );
       await chooseMode(page, "Workflow");
       await preview(page).getByRole("button", { name: "Add new" }).click();
       await assistant(page)
