@@ -2,7 +2,7 @@
 import { isServiceNode } from "@/lib/canvas/cloud-services";
 
 import React, { useMemo, useState } from "react";
-import { routeArchitectureEdge } from "@/lib/canvas/architecture-routing";
+import { createLabelPlacer, routeArchitectureEdge } from "@/lib/canvas/architecture-routing";
 import { CanvasEdge, CanvasNode, HandlePosition } from "@/lib/canvas/types";
 import {
   calculateBezierPath,
@@ -57,17 +57,31 @@ export default function CanvasEdgeLayer({
   const padding = 200;
   const architectureRoutes = useMemo(() => {
     const byId = new Map(nodes.map((node) => [node.id, node]));
+    const place = createLabelPlacer(nodes);
+    const lanes: { x: number; y: number }[][] = [];
     return new Map(
-      edges.map((edge) => {
-        const source = byId.get(edge.source_node_id),
-          target = byId.get(edge.target_node_id);
-        return [
-          edge.id,
-          source && target
-            ? routeArchitectureEdge(source, target, edge.source_handle, edge.target_handle, nodes)
-            : null,
-        ];
-      }),
+      [...edges]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((edge) => {
+          const source = byId.get(edge.source_node_id),
+            target = byId.get(edge.target_node_id);
+          const route =
+            source && target
+              ? routeArchitectureEdge(
+                  source,
+                  target,
+                  edge.source_handle,
+                  edge.target_handle,
+                  nodes,
+                  lanes,
+                )
+              : null;
+          if (route) lanes.push(route.points);
+          return [
+            edge.id,
+            route ? { ...route, badge: edge.label ? place(route.points, edge.label) : null } : null,
+          ] as const;
+        }),
     );
   }, [nodes, edges]);
 
@@ -337,9 +351,9 @@ export default function CanvasEdgeLayer({
             {/* Edge Label Badge */}
             {(edge.label || (!readOnly && isHovered)) && (
               <foreignObject
-                x={center.x - 110}
-                y={center.y - 32}
-                width="220"
+                x={routed?.badge?.x ?? center.x - 110}
+                y={routed?.badge?.y ?? center.y - 32}
+                width={routed?.badge?.width ?? 220}
                 height="36"
                 className="overflow-visible pointer-events-auto"
               >
