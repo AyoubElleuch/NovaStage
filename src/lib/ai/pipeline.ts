@@ -1,14 +1,3 @@
-/**
- * NovaStage Multi-Phase AI Workflow Pipeline Orchestrator
- *
- * Architecture:
- * 1. Phase 1: Architectural Decomposition & Domain Analysis (Gemini Call #1)
- * 2. Phase 2: Deep Branching DAG Workflow Generation (Gemini Call #2)
- *    - Mode A: Milestone workflow DAG
- *    - Mode B: AWS infrastructure architecture topology
- * 3. Phase 3: Shared semantic validation and safe deterministic normalization
- */
-
 import {
   CanvasAIContext,
   AIWorkflowResult,
@@ -16,7 +5,7 @@ import {
   AIGenerationOperation,
   isAIGenerationMode,
 } from "./types";
-import { decomposePrompt } from "./phases/decompose";
+
 import { generateDeepWorkflow } from "./phases/generate";
 import { generateAWSArchitecture } from "./phases/generate-aws";
 import { validateAndRepairWorkflow } from "./phases/validate";
@@ -24,12 +13,6 @@ import { assertSemanticGraph } from "./semantic-graph";
 
 export * from "./types";
 
-/**
- * Executes the complete 3-phase AI workflow generation pipeline
- * @param prompt - User's natural language description
- * @param mode - Generation mode: "workflow" or "aws_architecture"
- * @param context - Current canvas state for in-place updates
- */
 export async function executeAIPipeline(
   prompt: string,
   mode: AIGenerationMode = "workflow",
@@ -46,26 +29,15 @@ export async function executeAIPipeline(
     ? { ...context, operation: options?.operation || context.operation }
     : context;
 
-  // Phase 1: Decompose prompt into structured architectural specification
-  let decomposition;
-  try {
-    decomposition = await decomposePrompt(cleanPrompt, mode);
-  } catch (decompErr) {
-    console.warn(
-      "[AI Pipeline] Phase 1 decomposition encountered error, continuing with fallback:",
-      decompErr,
-    );
-  }
-
-  // Phase 2: Generate workflow/architecture based on mode
+  // One graph request, with a single correction pass for invalid drafts.
   let rawWorkflow: AIWorkflowResult;
   switch (mode) {
     case "aws_architecture":
-      rawWorkflow = await generateAWSArchitecture(cleanPrompt, decomposition, pipelineContext);
+      rawWorkflow = await generateAWSArchitecture(cleanPrompt, undefined, pipelineContext);
       break;
     case "workflow":
     default:
-      rawWorkflow = await generateDeepWorkflow(cleanPrompt, decomposition, pipelineContext);
+      rawWorkflow = await generateDeepWorkflow(cleanPrompt, undefined, pipelineContext);
       break;
   }
 

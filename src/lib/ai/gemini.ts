@@ -1,9 +1,3 @@
-/**
- * Google Gemini AI Low-Level API Client & Comprehensive Domain Fallback Engine
- * Handles multi-model fallback chains, strict JSON schema validation,
- * and high-fidelity deterministic offline workflows.
- */
-
 import { CanvasAIContext, AIWorkflowResult, AIProcessedMilestone, AIProcessedEdge } from "./types";
 import { DOMAIN_TEMPLATES } from "./prompts/domain-templates";
 
@@ -32,177 +26,75 @@ export type GeneratedWorkflow = {
 export interface GeminiCallOptions {
   systemInstruction?: string;
   temperature?: number;
-  modelOverride?: string;
   signal?: AbortSignal;
 }
 
-/**
- * OpenAI API Caller with JSON Schema response format
- */
-async function callOpenAI<T>(
-  prompt: string,
-  schema: object,
-  options?: GeminiCallOptions,
-): Promise<T | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-
-  const model = options?.modelOverride || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
-  const messages: Array<{ role: "system" | "user"; content: string }> = [];
-
-  if (options?.systemInstruction) {
-    messages.push({ role: "system", content: options.systemInstruction });
-  }
-  messages.push({
-    role: "user",
-    content: `${prompt}\n\nYou MUST respond strictly with a valid JSON object conforming to this schema:\n${JSON.stringify(schema, null, 2)}`,
-  });
-
-  try {
-    const signal = options?.signal
-      ? AbortSignal.any([options.signal, AbortSignal.timeout(30_000)])
-      : AbortSignal.timeout(30_000);
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: options?.temperature ?? 0.2,
-        response_format: { type: "json_object" },
-      }),
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      const textContent = data.choices?.[0]?.message?.content;
-      if (textContent) {
-        return JSON.parse(textContent) as T;
-      }
-    } else {
-      const err = await response.text().catch(() => "");
-      console.warn(`[OpenAI] ${model} error (${response.status}): ${err}`);
-    }
-  } catch (err: unknown) {
-    console.warn(`[OpenAI] Exception:`, err);
-  }
-  return null;
-}
-
-/**
- * Generic AI / LLM Caller supporting Google Gemini and OpenAI with multi-model fallback
- */
+// Reviewed against Google's Free tier pricing. Model discovery omits billing eligibility.
+const models = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 export async function callGemini<T>(
   prompt: string,
   schema: object,
   options?: GeminiCallOptions,
 ): Promise<T | null> {
-  const callerSignal = options?.signal;
-  // Check if OpenAI is explicitly chosen or Gemini is unconfigured
-  const preferOpenAI =
-    process.env.AI_PROVIDER === "openai" ||
-    (Boolean(process.env.OPENAI_API_KEY) && !process.env.GEMINI_API_KEY);
-
-  if (preferOpenAI) {
-    const openAIResult = await callOpenAI<T>(prompt, schema, options);
-    if (openAIResult) return openAIResult;
-  }
-
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    // If Gemini key is missing, attempt OpenAI as alternate
-    if (process.env.OPENAI_API_KEY && !preferOpenAI && !callerSignal?.aborted) {
-      return callOpenAI<T>(prompt, schema, options);
-    }
-    return null;
-  }
-
-  const primaryModel =
-    options?.modelOverride || process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
-  const configuredChain = (process.env.GEMINI_MODEL_CHAIN || "")
-    .split(",")
-    .map((model) => model.trim())
-    .filter(Boolean);
-  const candidateModels = [
-    primaryModel,
-    ...configuredChain,
-    "gemini-3.1-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash",
-    "gemini-flash-latest",
-  ].filter((v, i, a) => a.indexOf(v) === i);
-
-  const fullPrompt = options?.systemInstruction
-    ? `${options.systemInstruction}\n\n${prompt}`
-    : prompt;
-
-  const payload = {
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: fullPrompt }],
-      },
-    ],
+  const fail = (reason: string): never => {
+    throw new Error(reason + " No canvas changes were applied.");
+  };
+  if (!apiKey) return fail("Gemini is not configured. Check GEMINI_API_KEY on the server.");
+  const timeout = AbortSignal.timeout(50_000);
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const body = JSON.stringify({
+    systemInstruction: options?.systemInstruction
+      ? { parts: [{ text: options.systemInstruction }] }
+      : undefined,
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: options?.temperature ?? 0.2,
       responseMimeType: "application/json",
       responseSchema: schema,
     },
-  };
-
-  let lastErrorMsg = "";
-
-  for (const model of candidateModels) {
-    if (callerSignal?.aborted) return null;
+  });
+  for (const model of models) {
     try {
-      // Give each fallback a fresh timeout so one slow model cannot starve the chain.
-      const attemptSignal = callerSignal
-        ? AbortSignal.any([callerSignal, AbortSignal.timeout(22_000)])
-        : AbortSignal.timeout(22_000);
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-      const response = await fetch(endpoint, {
-        method: "POST",
-        signal: attemptSignal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-        if (textContent) {
-          try {
-            const parsed = JSON.parse(textContent) as T;
-            if (parsed) {
-              return parsed;
-            }
-          } catch {
-            console.warn(
-              `[Gemini AI] Model ${model} returned malformed JSON, trying next model...`,
-            );
-          }
-        }
-      } else {
-        const errBody = await response.text().catch(() => "");
-        lastErrorMsg = `Model ${model} (${response.status}): ${errBody || response.statusText}`;
-        console.warn(`[Gemini AI] ${model} unavailable (${response.status}). Trying next model...`);
-        if (response.status === 401 || response.status === 403 || response.status === 429) break;
-      }
-    } catch (fetchErr: unknown) {
-      const msg = fetchErr instanceof Error ? fetchErr.message : "Network error";
-      lastErrorMsg = `Model ${model} exception: ${msg}`;
-      console.warn(`[Gemini AI] Network issue on ${model}: ${msg}. Trying next model...`);
+      const response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
+        {
+          method: "POST",
+          signal,
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body,
+        },
+      );
+      if (response.status === 404 || response.status >= 500) continue;
+      if (response.status === 429)
+        return fail("Gemini's free quota or rate limit was reached. Try again later.");
+      if (response.status === 403 || response.status === 401)
+        return fail("Gemini denied access. Check the API key and project permissions.");
+      if (!response.ok)
+        return fail(
+          "Gemini rejected the request (HTTP " +
+            response.status +
+            "). Check the model configuration.",
+        );
+      const data = await response.json();
+      const candidate = data.candidates?.[0];
+      if (data.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY")
+        return fail("Gemini blocked this request. Try rephrasing it.");
+      const output = candidate?.content?.parts
+        ?.filter((p: { thought?: boolean }) => !p.thought)
+        .map((p: { text?: string }) => p.text)
+        .join("");
+      return output ? (JSON.parse(output) as T) : null;
+    } catch (error) {
+      if (signal.aborted)
+        return fail("Gemini timed out or the request was cancelled. Try a smaller change.");
+      if (error instanceof SyntaxError) return null;
+      if (error instanceof TypeError)
+        return fail("Could not connect to Gemini. Check the server connection.");
+      throw error;
     }
   }
-
-  console.warn(`[Gemini AI] All candidate models failed (${lastErrorMsg}).`);
-  return null;
+  return fail("The configured free-tier Gemini models are unavailable. Try again later.");
 }
 
 /**
