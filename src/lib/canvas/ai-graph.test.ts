@@ -3,6 +3,54 @@ import { sampleArchitecture, sampleWorkflow } from "../mcp/test-fixtures";
 import { buildAIGraph } from "./ai-graph";
 
 describe("built-in in-memory reconciliation", () => {
+  it("wraps a long chain while preserving step order, edge names and a separate append area", () => {
+    const milestones = Array.from({ length: 10 }, (_, i) => ({
+      tempId: "m" + i,
+      title: "Step " + i,
+      checkpoints: [{ title: "Verify " + i }],
+    }));
+    const input = {
+      intent: "create_pipeline" as const,
+      summary: "Chain",
+      milestones,
+      edges: milestones
+        .slice(1)
+        .map((m, i) => ({ fromId: "m" + i, toId: m.tempId, label: "Gate " + i })),
+    };
+    const graph = buildAIGraph(input, [], "workflow");
+    const second = buildAIGraph(input, graph.nodes, "workflow");
+    expect(new Set(graph.nodes.map((n) => n.position_y)).size).toBeGreaterThan(1);
+    expect(graph.edges.map((e) => e.label)).toEqual(input.edges.map((e) => e.label));
+    expect(Math.min(...second.nodes.map((n) => n.position_x))).toBeGreaterThan(
+      Math.max(...graph.nodes.map((n) => n.position_x + n.width)),
+    );
+    expect(graph.nodes.map((n) => n.sort_order)).toEqual(milestones.map((_, i) => i));
+  });
+  it("moves an expanding update clear of unrelated content without moving the obstacle", () => {
+    const input = sampleWorkflow();
+    const old = buildAIGraph({ ...input, intent: "create_pipeline" }, [], "workflow").nodes;
+    const start = old.find((n) => n.title === input.milestones[0].title)!;
+    const obstacle = { ...old.find((n) => n !== start)!, node_type: "annotation" as const };
+    const before = structuredClone(obstacle);
+    const changed = buildAIGraph(
+      {
+        ...input,
+        intent: "update_pipeline",
+        milestones: [{ ...input.milestones[0], id: start.id }, input.milestones[1]],
+      },
+      [start, obstacle],
+      "workflow",
+    );
+    expect(changed.nodes.some((n) => n.id === start.id)).toBe(true);
+    expect(obstacle).toEqual(before);
+    expect(
+      changed.nodes.every(
+        (n) =>
+          n.position_y >= obstacle.position_y + obstacle.height + 24 ||
+          n.position_x >= obstacle.position_x + obstacle.width + 24,
+      ),
+    ).toBe(true);
+  });
   it("preserves retained IDs, completed checkpoints, claims and the diagram anchor", () => {
     const created = buildAIGraph(
       { ...sampleWorkflow(), intent: "create_pipeline" },

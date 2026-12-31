@@ -100,7 +100,11 @@ export function buildAIGraph(
   const untouched = existing.filter(
     (node) => !retained.includes(node) && !deletedIds.includes(node.id),
   );
-  const graph = buildGeneratedGraph(workflow, untouched, retained);
+  if (update && !retained.length && !deletedIds.length)
+    throw new Error(
+      "The update did not reference an existing resource. Select Add new for a separate diagram.",
+    );
+  const graph = buildGeneratedGraph(workflow, untouched, retained, { compactChains: true });
   const ids = new Map(
     graph.nodes.map((node) => [
       node.id,
