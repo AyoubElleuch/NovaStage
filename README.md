@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="public/images/logo.svg" width="240" alt="NovaStage">
-  </picture>
+  <img src="docs/logo-dark.svg" width="270" alt="NovaStage">
 </p>
 
 <p align="center"><strong>Plan releases and map cloud systems together on one canvas.</strong></p>
@@ -20,6 +17,16 @@
 ## Overview
 
 NovaStage gives engineering teams a shared workspace for delivery planning and cloud architecture. Milestones carry actionable checkpoints and dependency connections; AWS and Google Cloud resources carry service configuration, infrastructure boundaries and typed data-flow connections. Project permissions, editing claims and database transactions protect collaborative work.
+
+### Cloud diagrams
+
+**AWS** &nbsp; An Application Load Balancer routes HTTP traffic to an Amazon ECS cluster on port 8080.
+
+![AWS canvas showing the load balancer and API microservices in separate subnets](docs/aws-canvas.png)
+
+**Google Cloud** &nbsp; Cloud Run publishes an order event to Pub/Sub for processing.
+
+![Google Cloud canvas showing an order event flowing from Cloud Run to Pub/Sub](docs/google-cloud-canvas.png)
 
 ### Capabilities
 
