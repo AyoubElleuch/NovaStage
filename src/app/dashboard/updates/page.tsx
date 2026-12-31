@@ -8,6 +8,20 @@ const releases = [
   {
     version: APP_RELEASE,
     date: APP_RELEASE_DATE,
+    title: "Build and update cloud diagrams with AI",
+    summary:
+      "Turn a prompt into a workflow or cloud diagram, then review the changes before saving.",
+    changes: [
+      "Create Google Cloud diagrams alongside AWS architectures and workflows. Choose Update existing or Add new in all three modes.",
+      "See parallel work, grouped services and labeled connections in AI-generated diagrams.",
+      "Long sequences wrap across rows, and expanding diagrams move clear of nearby cards.",
+      "Voice dictation appends to your prompt and offers help when microphone access fails.",
+      "A new looping video welcomes you on the login and signup pages.",
+    ],
+  },
+  {
+    version: "Beta v1.2.1",
+    date: "November 18, 2026",
     title: "Google Cloud and a Clearer Canvas",
     summary: "Design with both cloud providers and keep canvas controls in a predictable place.",
     changes: [

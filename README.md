@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml"><img alt="CI Pipeline" src="https://github.com/AyoubElleuch/NovaStage/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="#beta-v130-in-development"><img alt="Release" src="https://img.shields.io/badge/Beta-v1.3.0-10b981"></a>
+  <a href="#beta-v130"><img alt="Release" src="https://img.shields.io/badge/Beta-v1.3.0-10b981"></a>
   <a href="https://nextjs.org/"><img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.5-black?logo=next.js"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-blue?logo=typescript"></a>
   <a href="https://supabase.com/"><img alt="Supabase" src="https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase"></a>
@@ -33,11 +33,11 @@ NovaStage gives engineering teams a shared workspace for delivery planning and c
 - **View-only sharing:** Project owners can enable or revoke a public canvas link. Visitors can navigate and inspect shared content without editing or viewing project membership.
 - **Access controls:** Project membership, roles, row-level security, editing leases and generation locks govern protected actions.
 
-## Beta v1.3.0 (in development)
+## Beta v1.3.0
 
-This branch adds Google Cloud generation, named connections and a shared update control. Voice dictation appends to the prompt. Browser support and microphone permissions determine availability.
+Beta v1.3.0 adds Google Cloud generation, named connections and a shared update control. Voice dictation appends to the prompt. Browser support and microphone permissions determine availability.
 
-See the [v1.2.1 release notes](docs/releases/v1.2.1-pr.md), [v1.2.0 release notes](docs/releases/v1.2.0-pr.md), [technical report and before/after screenshots](docs/canvas-generation-rebuild.md), and [layout contract and limitations](docs/aws-architecture-layout.md).
+See the [v1.3.0 release notes](https://github.com/AyoubElleuch/NovaStage/releases/tag/v1.3.0), [v1.2.1 release notes](docs/releases/v1.2.1-pr.md), [v1.2.0 release notes](docs/releases/v1.2.0-pr.md), [technical report and before/after screenshots](docs/canvas-generation-rebuild.md), and [layout contract and limitations](docs/aws-architecture-layout.md).
 
 Apply migrations through `030_google_cloud_ai.sql` before deploying this release. No existing saved canvas is automatically rearranged.
 
